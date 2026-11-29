@@ -665,6 +665,14 @@
    "adIds": [],
    "enabled": true,
    "source": "xml"
+  },
+  {
+   "advertiserId": "eh-e5b7aaf8",
+   "name": "AboutYou.cz",
+   "domain": "aboutyou.cz",
+   "adIds": [],
+   "enabled": true,
+   "source": "xml"
   }
  ]
 }

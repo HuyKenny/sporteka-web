@@ -1100,6 +1100,8 @@ LAST_RULES = [
     ('cyklo-prislusenstvi', R(r'cyklo prislusenstvi|cyklistika > prislusenstvi|cyklo|cyklistika'), None, None),
     ('outdoor-doplnky', R(r'^outdoor|sporty > outdoor|do prirody|otuzov'), None, None),
     ('fitness-pomucky', R(r'^fitness|posilovani|drobny fitness|pomucky na cviceni'), None, None),
+    # 29. 11. 2026 AboutYou: shoes titled only "Sportovní boty" / "Šněrovací boty" (kids' football, court and training shoes without a type word)
+    ('sportovni-obuv', None, R(r'^(?!.*(brusl|lyz|snowboard|kopack|tretry|plavk|holin|sandal|pantofl)).*(sportovni|snerovaci) bot[ay]'), None),
     ('ostatni-micove-sporty', None, R(r'(^|\W)mic(e)?(\W|$)|softball'), R(r'^$|sport|mic')),
     # shop paths of whole categories whose product titles do not name the type (measured on the unmapped list of the 1. 11. build)
     ('sipkove-doplnky', R(r'^(letky|nasadky|hroty|pouzdra na sipky|barely|stonky|sipky > (letky|nasadky|hroty))|pouzdra na sipky'), None, None),

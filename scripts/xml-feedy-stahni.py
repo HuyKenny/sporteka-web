@@ -16,10 +16,15 @@ data/feedy.json (gitignored; feed URLs of Mergado/shopycrm carry tokens):
                   offer's productUrl already is the tracking link (pdt.tradedoubler.com/click?...url(<product url>)), kept as is
 data/feedy-extra.json (gitignored, secret SPT_FEEDY_EXTRA_JSON in Actions): same layout, its lists are appended to data/feedy.json (an id already there is replaced);
 used for feeds added after the main secret was created (the secret cannot be read back to edit it).
+"format": "csv" in a feeds[] entry: pipe-delimited export (Channelpilot / AboutYou: one row per size variant, columns Product ID | Product variant ID |
+category_path | Title | Brand | Deeplink1 | ImgUrl.. | search_price | price_old | Size | stock_status ...), streamed line by line.
+"sport_only": true keeps only sport-ish items of brands in the catalogue (sub-brands like "ADIDAS PERFORMANCE" / "Nike Sportswear" count as their brand).
 "enabled": false in a feeds[] entry skips that shop (not sport).
 A failed download keeps the previous file (same for a feed that shrank below half of the last run).
 """
+import csv
 import gzip
+import io
 import os
 import json
 import re
@@ -107,30 +112,77 @@ def items(resp):
         yield ("heureka" if t == "SHOPITEM" else "google"), d
 
 
+csv.field_size_limit(10 ** 8)
+
+
+def items_csv(resp, brand_ok=None):
+    """Stream ("google", dict) per row of a pipe-delimited export; the dict uses the Google Merchant tag names the rest of convert() reads.
+    brand_ok(brand) skips rows of other brands before anything is built (the AboutYou export has ~2 million rows)."""
+    lines = (raw.decode("utf-8", "replace").translate({c: None for c in range(32) if c not in (9, 10, 13)}) for raw in resp)
+    rd = csv.reader(lines, delimiter="|")
+    head = next(rd)
+    ix = {h: i for i, h in enumerate(head)}
+
+    def col(row, name):
+        i = ix.get(name)
+        return row[i].strip() if i is not None and i < len(row) else ""
+    for row in rd:
+        if len(row) < len(head) // 2:
+            continue
+        brand = col(row, "Brand")
+        if brand_ok and not brand_ok(brand):
+            continue
+        price, old = col(row, "search_price"), col(row, "price_old")
+        try:
+            sale = old and float(old) > float(price)
+        except ValueError:
+            sale = False
+        path = " > ".join(x for x in (col(row, f"{n}_category") for n in ("1st", "2nd", "3rd", "4th", "5th")) if x) or col(row, "category_path")
+        d = {"id": [col(row, "Product variant ID")], "item_group_id": [col(row, "Product ID")], "title": [col(row, "Title")], "link": [col(row, "Deeplink1")],
+             "image_link": [col(row, "ImgUrl")], "additional_image_link": [col(row, f"ImgUrlP{k}") for k in range(2, 7) if col(row, f"ImgUrlP{k}")],
+             "availability": ["in stock" if col(row, "stock_status").lower() == "in stock" else "out of stock"],
+             "price": [f"{old} {col(row, 'Currency')}" if sale else f"{price} {col(row, 'Currency')}"],
+             "sale_price": [f"{price} {col(row, 'Currency')}"] if sale else [], "product_type": [path], "description": [col(row, "Description")],
+             "brand": [brand], "gtin": [col(row, "EAN")], "mpn": [col(row, "SKU")], "color": [col(row, "Color")], "size": [col(row, "Size")],
+             "gender": [col(row, "Gender")], "age_group": [col(row, "age_group")], "material": [col(row, "Material")]}
+        yield "google", d
+
+
 def one(d, k, default=""):
     v = d.get(k)
     return v[0] if v else default
 
 
 def sport_filter():
-    """Fashion shops (Spartoo): only sport-ish items of brands already in the catalogue (katalog.py's SPORTY regex)."""
+    """Fashion shops (Spartoo): only sport-ish items of brands already in the catalogue (katalog.py's SPORTY regex).
+    Returns (item test, brand test); a brand with a sport suffix ("ADIDAS PERFORMANCE") counts as its brand."""
     import sqlite3
     sys.path.insert(0, str(APP / "scripts"))
     import kategorie as K
     live = next((APP / 'data' / f for f in ('live-production.db', 'live-staging.db') if (APP / 'data' / f).exists()), None)
     if live is None:                       # first run without any state: nothing to match brands against, take no fashion items
-        return lambda rec: False
+        return (lambda rec: False), (lambda b: False)
     db = sqlite3.connect(f"file:{live}?mode=ro", uri=True)
     brands = {re.sub(r"[^a-z0-9]", "", K.fold(n)) for (n,) in db.execute("SELECT name FROM brands")}
-    return lambda rec: re.sub(r"[^a-z0-9]", "", K.fold(rec["b"])) in brands and bool(K.SPORTY.search(K.fold(rec["t"] + " " + " ".join(rec["pt"]))))
+    sub = re.compile(r"\s+(performance|originals|sportswear|sport|running|golf|training|football|basketball|tennis|skateboarding|kids|junior|jordan)\s*$", re.I)
+
+    def brand_ok(b):
+        k = re.sub(r"[^a-z0-9]", "", K.fold(b))
+        return k in brands or re.sub(r"[^a-z0-9]", "", K.fold(sub.sub("", b))) in brands
+    def resolve(b):
+        """The catalogue's spelling of a sub-brand ("ADIDAS PERFORMANCE" -> "ADIDAS"), the brand unchanged otherwise."""
+        s = sub.sub("", b)
+        return s if s != b and re.sub(r"[^a-z0-9]", "", K.fold(s)) in brands and re.sub(r"[^a-z0-9]", "", K.fold(b)) not in brands else b
+    brand_ok.resolve = resolve
+    return (lambda rec: brand_ok(rec["b"]) and bool(K.SPORTY.search(K.fold(rec["t"] + " " + " ".join(rec["pt"]))))), brand_ok
 
 
 def convert(shop, resp, link_of):
-    keep = sport_filter() if shop.get("sport_only") else None
+    keep, brand_ok = sport_filter() if shop.get("sport_only") else (None, None)
     seen, n, kept = set(), 0, 0
     tmp = OUTDIR / f"{shop['id']}.tmp"
     with gzip.open(tmp, "wt", encoding="utf-8") as out:
-        for kind, d in items(resp):
+        for kind, d in (items_csv(resp, brand_ok) if shop.get("format") == "csv" else items(resp)):
             n += 1
             if kind == "google":
                 pid, title, url, img = one(d, "id"), one(d, "title"), one(d, "link"), one(d, "image_link")
@@ -162,6 +214,12 @@ def convert(shop, resp, link_of):
                 m_img = re.search(r"[?&]url=(?:ssl%3A|ssl:)?([^&]+)", img.replace("&amp;", "&"))
                 if m_img:
                     img = "https://" + unquote(m_img.group(1))
+            if shop.get("format") == "csv":
+                nb = brand_ok.resolve(rec["b"]) if brand_ok else rec["b"]
+                if nb != rec["b"] and title.upper().startswith(rec["b"].upper()):
+                    title = nb + title[len(rec["b"]):]      # "ADIDAS PERFORMANCE Sportovní boty 'X'" -> "ADIDAS Sportovní boty 'X'"
+                rec["b"] = nb
+                rec["size"] = re.sub(r"x[^\d]*střih.*$", "", rec["size"]).strip()      # "140xregular střih" -> "140"
             plain, go = link_of(url)
             rec.update({"id": pid, "t": title, "d": re.sub(r"<[^>]+>", " ", rec["d"])[:900], "pt": [re.sub(r"\s*[>|/]\s*", " > ", path).strip()],
                         "p": str(max(price, sale)), "cur": "CZK", "sp": str(sale) if sale and sale < price else "", "img": img, "age": "", "url": plain, "go": go, "upd": "",
