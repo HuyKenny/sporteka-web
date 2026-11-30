@@ -273,6 +273,11 @@ MODELS = [
     ('Asics Novablast', 'sportovni-obuv', r'asics', r'novablast'),
     ('Altra Olympus', 'sportovni-obuv', r'altra', r'olympus'),
     ('Brooks Ghost', 'sportovni-obuv', r'brooks', r'ghost'),
+    ('Adidas Terrex', 'sportovni-obuv', r'adidas', r'terrex'),
+    ('Adidas Adilette', 'sportovni-obuv', r'adidas', r'adilette'),
+    ('Asics Gel-Venture', 'sportovni-obuv', r'asics', r'gel.?venture'),
+    ('Asics Gel-Rocket', 'sportovni-obuv', r'asics', r'gel.?rocket'),
+    ('Puma Smash', 'tenisky', r'puma', r'(^|\W)smash'),
     ('Salomon XA Pro 3D', 'sportovni-obuv', r'salomon', r'xa.?pro'),
 ]
 _MODELS = [(n, base, re.compile(b) if b else None, re.compile(m)) for n, base, b, m in MODELS]

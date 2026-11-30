@@ -260,6 +260,14 @@ TREE = [
     (1102, 'kalhotky', 'Sportovní kalhotky', 'sportovni-spodni-pradlo'),
     (120031, 'pennyboardy', 'Pennyboardy', 'skateboardy'),
     (8042, 'basketbalove-kose', 'Basketbalové koše', 'basketbal'),
+    # ---- 30. 11. 2026 November wave 35 (Ahrefs long tail gap vs 12 shops, reports/sporteka/content-gap-2026-11k.md) ----
+    (12012, 'detske-inline-brusle', 'Dětské kolečkové a inline brusle', 'inline-brusle'),
+    (6071, 'detske-brusle-na-led', 'Dětské brusle na led', 'brusle'),
+    (80611, 'tenisove-micky', 'Tenisové míčky', 'tenis'),
+    (8082, 'palky-na-stolni-tenis', 'Pálky na stolní tenis', 'stolni-tenis'),
+    (2092, 'trekove-sandaly', 'Turistické a trekové sandály', 'sandaly'),
+    (3161, 'cyklisticke-plastenky', 'Cyklistické pláštěnky', 'plastenky'),
+    (30111, 'nepromokave-batohy', 'Nepromokavé a voděodolné batohy', 'batohy'),
     # ---- 17. 11. 2026 November wave 5: what sportisimo.cz / decathlon.cz rank with and we lacked (reports/sporteka/content-gap-2026-11f.md) ----
     (2081, 'snehule', 'Sněhule', 'zimni-obuv'),
     (10441, 'cargo-kalhoty', 'Cargo kalhoty a kapsáče', 'sportovni-kalhoty'),
@@ -1838,6 +1846,33 @@ for _parent, _pre, _post in [
     REFINE.setdefault(_parent, [])[0:0] = _pre
     REFINE[_parent].extend(_post)
 REFINE['cyklo-prislusenstvi'].append(('cyklo-stojany-a-drzaky', r'stojan|drzak\w* (na )?(kol|bicykl)|nastenn|zavesn\w* (na )?kol|zavesen\w* na kolo'))
+# ---- 30. 11. 2026 November wave 35 ----
+_KID = r'(detsk|junior|(^|\W)jr(\W|$)|kids|divci|chlapec|chlapeck|(^|\W)deti)'
+_DET_INLINE = r'^(?=.*' + _KID + r').*(kolecko\w* brusl|inline|roller ?skate|brusl\w* na kolecka|brusle .*(posuvn|nastavitel|roztahovac))'
+_DET_LED = r'^(?!.*(kolec|inline|roller|wheel|kolob|ruka|hokej|hockey)).*(?=.*' + _KID + r').*brusl'
+_TENMIC = r'^(?!.*(raket|obal|taska|bot[ay]|tric|stolni|golf|squash|padel|pingpong|medicin|kids|kapuc|ksilt|cepic|kratas|sort|dres|mikin|pasek|vibra|ponoz|batoh|spodni)).*(tenisov\w* (mic|mice|micek|micky)|tennis balls?(\W|$)|(^|\W)(mic|mice|micky)\w* (na )?(tenis|tenisu)|tenisove? .*(mic|ball))'
+_PALKY = r'^(?!.*(stul|stol(y|u)(\W|$)|sit(e|ka)?(\W|$)|mic(ek|ky|ku|e)(\W|$)|set na|obal|potah(y)? na|baseball|softball|padel|squash|bad?minton)).*(palk|racket|raketa|(^|\W)drevo(\W|$)|potah|rubber|(^|\W)bat(\W|$))'
+_TSAND = r'^(?!.*(pantofl|zabk|slide|flip|nazouv|plazov|adilette|barefoot|ponoz|spodni)).*((trek|turistick|outdoor|hiking|vodn|water|walking|adventure|trail)\w* sandal|sandal\w* (trek|turistick|outdoor|hiking|trail|vodn)|(^|\W)(teva|chaco|keen)\W.*(hurricane|newport|terra|uneek|z/1|zcloud|hiking|sandal)|hurricane xlt|terra fi|sandal.*(terrex|speedcross|xa pro|ultra))'
+_CYKPLAST = r'^(?=.*(cykl|na kolo|kolo(\W|$)|bike|bicykl|mtb)).*(plastenk|pelerin|poncho|rain ?(cape|poncho|jacket)|pronof)'
+_NEPROBAT = r'^(?!.*(vak(\W|$)|dry ?bag|ledvin|tasec|kapsa|obal na|plastenk|prosivk|raincover|pokryvk|potah)).*((nepromok|vodotes|vodeodoln|vododoln|waterproof|water resist|dry ?pack|roll ?top|ipx)\w*.*(batoh|backpack|krosn)|(batoh|backpack|krosn)\w*.*(nepromok|vodotes|vodeodoln|vododoln|waterproof|water resist|dry ?pack|roll ?top))'
+for _parent, _pre in [
+    ('inline-brusle', [('detske-inline-brusle', _DET_INLINE)]),
+    ('kolobezky-a-brusle', [('detske-inline-brusle', _DET_INLINE)]),
+    ('brusle', [('detske-brusle-na-led', _DET_LED)]),
+    ('rekreacni-brusle', [('detske-brusle-na-led', _DET_LED)]),
+    ('tenis', [('tenisove-micky', _TENMIC)]),
+    ('micove-sporty', [('tenisove-micky', _TENMIC)]),
+    ('stolni-tenis', [('palky-na-stolni-tenis', _PALKY)]),
+    ('sandaly', [('trekove-sandaly', _TSAND)]),
+    ('trekova-obuv', [('trekove-sandaly', _TSAND)]),
+    ('plastenky', [('cyklisticke-plastenky', _CYKPLAST)]),
+    ('plaste-a-duse', [('cyklisticke-plastenky', _CYKPLAST)]),
+    ('cyklisticke-bundy-a-vesty', [('cyklisticke-plastenky', _CYKPLAST)]),
+    ('batohy', [('nepromokave-batohy', _NEPROBAT)]),
+    ('turisticke-batohy', [('nepromokave-batohy', _NEPROBAT)]),
+    ('mestske-batohy', [('nepromokave-batohy', _NEPROBAT)]),
+]:
+    REFINE.setdefault(_parent, [])[0:0] = _pre
 REFINE = {k: [(c, re.compile(r)) for c, r in v] for k, v in REFINE.items()}
 
 
