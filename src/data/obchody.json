@@ -181,7 +181,7 @@
    "name": "M1sport.cz",
    "domain": "m1sport.cz",
    "adIds": [],
-   "enabled": true,
+   "enabled": false,
    "source": "xml"
   },
   {
