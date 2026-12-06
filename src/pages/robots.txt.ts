@@ -10,7 +10,8 @@ Disallow: /api/
 Disallow: /*?*orderby=
 Disallow: /*?s=
 `;
-const GOOD: Array<[string, number]> = [['Googlebot', 0], ['Googlebot-Image', 0], ['Google-InspectionTool', 0], ['Storebot-Google', 0], ['bingbot', 3], ['SeznamBot', 3]];
+// RankizoBot = Kenny's own index checker (rankizo.com); the WAF lets it in only from Rankizo's Worker (7. 12. 2026)
+const GOOD: Array<[string, number]> = [['Googlebot', 0], ['Googlebot-Image', 0], ['Google-InspectionTool', 0], ['Storebot-Google', 0], ['bingbot', 3], ['SeznamBot', 3], ['RankizoBot', 0]];
 const PROD = `${GOOD.map(([ua, delay]) => `User-agent: ${ua}\n${delay ? `Crawl-delay: ${delay}\n` : ''}${SKIP}`).join('\n')}
 User-agent: *
 Disallow: /
