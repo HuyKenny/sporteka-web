@@ -1252,7 +1252,7 @@ REFINE = {
     # holders, scooters, a tractor wheel and a gym machine in it because of the word "kolo". Then bike types by words and by known models.
     'jizdni-kola': [
         (None, r'malotraktor|kultivator|na karu|box pro psy|obal pro lahev|jeraby?\b'),
-        ('kolobezky', r'kolobezk'), (None, r'bohuzel|rehabilita|cvicebn|kompresn|regeneracn|nafukovac|plazov|hrac[ií] kolo|proleze|bolero|instantni napoj|armadni|pryzov|poloos|eliptick|indorov|brisnich|rough ride|aqua back|palm kola'), ('energeticke-gely-a-tycinky', r'cokolad'), ('pilates-pomucky', r'jogov'), ('posilovaci-stroje', r'multipress|(^|\W)cyklo[pn]\b|atlasov'), ('fitness-pomucky', r'hula ?hoop'), ('pilates-pomucky', r'kolo jogy'),
+        ('kolobezky', r'kolobezk'), (None, r'bohuzel|rehabilita|cvicebn|kompresn|regeneracn|nafukovac|plazov|hrac[ií] kolo|proleze|bolero|instantni napoj|armadni|pryzov|poloos|eliptick|indorov|brisnich|rough ride|aqua back|palm kola'), ('energeticke-gely-a-tycinky', r'cokolad'), ('pilates-pomucky', r'jogov'), ('posilovaci-stroje', r'multipress|(^|\W)cyklo[pn]\b|atlasov'), ('fitness-pomucky', r'hula ?hoop'), ('pilates-pomucky', r'kolo jogy|kolo na (jogu|yogu|cviceni|pilates)|jogov\w* kolo|(yoga|pilates|fitness) wheel'),
         ('tenisky', r'adidas campus'),
         ('ebike-baterie', r'baterie'), ('cyklo-nosice-na-auto', r'nosic'),
         ('cyklo-prislusenstvi', r'drzak|stojan|nastenn|plachta|ochran\w* ramu|pasku ramu|chranic retezu|silikon|ochranna paska|snimac|merici|adapter|uchyt|zavazadlov|vak transport|cycplus|powermet|trenazer|podpora kola|handbike|prislusenstvi kolo'),
