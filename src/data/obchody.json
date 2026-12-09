@@ -123,7 +123,7 @@
    "name": "Decathlon.cz",
    "domain": "decathlon.cz",
    "adIds": [],
-   "enabled": true,
+   "enabled": false,
    "source": "decathlon"
   },
   {
