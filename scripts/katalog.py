@@ -1320,8 +1320,9 @@ def adopt(env, dry=False):
     n.close()
     log(f'adopt: new {new} / live {old or "none"}')
     problems = []
+    SHRINK = float(os.environ.get('SPT_SHRINK', '1'))
     for k, floor in (('products', 0.9), ('offers', 0.85), ('brands', 0.9), ('landings', 0.9)):
-        if old.get(k) and new[k] < floor * old[k]:
+        if old.get(k) and new[k] < floor * SHRINK * old[k]:
             problems.append(f'{k}: {new[k]:,} < {int(floor * 100)} % of {old[k]:,}')
     if old.get('categories') and new['categories'] < old['categories']:
         problems.append(f'categories: {new["categories"]} < {old["categories"]} (lost: {", ".join(gone_cats[:8])})')
