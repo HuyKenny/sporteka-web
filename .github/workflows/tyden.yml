@@ -279,8 +279,6 @@ jobs:
           SPT_MAX: '900000'
         run: python3 -I scripts/katalog.py build
       - name: Adopt the new catalogue as the mirror (new / gone products, categories, landings; refuses a half-built one)
-        env:
-          SPT_SHRINK: '0.7'   # TEMPORARY 10. 12. 2026 (0.8 refused brands 2596 < 2668): Decathlon.cz (114k offers) + M1sport switched off on purpose; remove after the first adoption
         run: python3 -I scripts/katalog.py adopt --env production
       - name: Save state (encrypted)
         env:
@@ -353,7 +351,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ONLY_SHARDS: ${{ inputs.only }}
-          SPT_REBALANCE: '1'   # TEMPORARY 11. 12. 2026: overflowing shards go to shards with room (no new Workers); remove after the routes are flipped
         run: |
           # Search Console numbers: fetched by the Monday catalog job (data/gsc.json, encrypted state)
           if [ -f data/gsc.json ]; then export GSC_FILE=data/gsc.json; fi
