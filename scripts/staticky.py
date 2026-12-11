@@ -902,7 +902,7 @@ def deploy_retry(db, sh, worker, noindex, threads):
 # ---------- the whole weekly run ----------
 DEADLINE = 0          # epoch seconds: render stops starting new pages after it (weekly --until)
 DISK_MIN = 1_500_000_000   # bytes free on the SD card below which render stops and deploys what it has
-SHARD_STOP = 95_000   # a shard this full stops the run (plan --force needed); Cloudflare refuses 100 000
+SHARD_STOP = 99_000   # a shard this full stops the run (plan --force needed); Cloudflare refuses 100 000 (was 95 000; raised 11. 12. 2026 instead of adding Workers: the account has 96/100)
 
 
 def env_file():
@@ -986,7 +986,9 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
         if not skip_data:
             new, gone = sync_paths(db)
             print(f'paths +{new} -{gone}')
-            full = [s for s, n in db.execute('SELECT shard, COUNT(*) FROM files GROUP BY shard') if n > SHARD_STOP]
+            sizes = dict(db.execute('SELECT shard, COUNT(*) FROM files GROUP BY shard ORDER BY shard').fetchall())
+            print('shard sizes:', sizes)
+            full = [s for s, n in sizes.items() if n > SHARD_STOP]
             if full:
                 raise SystemExit(f'shards over {SHARD_STOP} files: {full} — run plan --force (routes change!)')
             build_search(db, threads)
