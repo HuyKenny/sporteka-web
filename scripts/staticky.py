@@ -447,7 +447,7 @@ def plan(db, force=False):
     print(f'{len(shards)} shards + main ({rest} files in small prefixes → main)')
 
 
-def rebalance(db, target=85_000):
+def rebalance(db, target=88_000):
     """Free alternative to plan --force / reshard.py (no new Worker: the account is at 96/100): move whole prefixes, or the
     sub-prefixes of an owned prefix, out of shards over SHARD_STOP into EXISTING shards that have room. The route of the moved
     prefix has to be flipped to the target Worker afterwards (the old route of the source stays, the longer one wins).
@@ -477,14 +477,16 @@ def rebalance(db, target=85_000):
                 if m.get(own) != sh:
                     continue   # already moved away in this call
                 groups[own] += 1
-                for extra in (1, 2):
+                for extra in (1, 2, 3, 4):
                     if len(k) >= len(own) + extra:
                         groups[k[:len(own) + extra]] += 1
             maxroom = max(room.values(), default=0)
-            cands = sorted(((n, p) for p, n in groups.items() if n <= maxroom and n <= left - 1000 and (p not in m or m[p] == sh)), reverse=True)
+            need = left - target
+            cands = sorted((n, p) for p, n in groups.items() if 0 < n <= maxroom and n <= left - 1000 and (p not in m or m[p] == sh))
             if not cands:
                 raise SystemExit(f'rebalance: no room for {sh} ({left} files, rooms {room})')
-            n, p = cands[0]
+            # the smallest block that covers the excess in one go (wastes the least room); else the biggest that fits somewhere
+            n, p = next((c for c in cands if c[0] >= need), cands[-1])
             best = min((r, t) for t, r in room.items() if r >= n)[1]   # best fit: keeps the big rooms for the big prefixes
             moves.append((p, sh, best, n))
             m[p] = best
