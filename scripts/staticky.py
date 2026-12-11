@@ -447,6 +447,59 @@ def plan(db, force=False):
     print(f'{len(shards)} shards + main ({rest} files in small prefixes → main)')
 
 
+def rebalance(db, target=85_000):
+    """Free alternative to plan --force / reshard.py (no new Worker: the account is at 96/100): move whole prefixes, or the
+    sub-prefixes of an owned prefix, out of shards over SHARD_STOP into EXISTING shards that have room. The route of the moved
+    prefix has to be flipped to the target Worker afterwards (the old route of the source stays, the longer one wins).
+    Returns [(prefix, from, to, files)]."""
+    import collections
+    m = dict(db.execute('SELECT prefix, shard FROM shards'))
+    cnt = collections.Counter(sh for (sh,) in db.execute('SELECT shard FROM files'))
+    over = sorted((sh for sh, n in cnt.items() if sh != MAIN and n > SHARD_STOP), key=lambda x: -cnt[x])
+    room = {sh: target - n for sh, n in cnt.items() if sh != MAIN and sh not in over and n < target}
+    paths = collections.defaultdict(list)
+    for pth, sh in db.execute('SELECT path, shard FROM files'):
+        if pth.strip('/'):
+            paths[sh].append(pth.lstrip('/'))
+
+    def owner(k):
+        for i in range(len(k), 0, -1):
+            if k[:i] in m:
+                return k[:i]
+        return ''
+    moves = []
+    for sh in over:
+        left = cnt[sh]
+        while left > target:
+            groups = collections.Counter()
+            for k in paths[sh]:
+                own = owner(k)
+                if m.get(own) != sh:
+                    continue   # already moved away in this call
+                groups[own] += 1
+                for extra in (1, 2):
+                    if len(k) >= len(own) + extra:
+                        groups[k[:len(own) + extra]] += 1
+            maxroom = max(room.values(), default=0)
+            cands = sorted(((n, p) for p, n in groups.items() if n <= maxroom and n <= left - 1000 and (p not in m or m[p] == sh)), reverse=True)
+            if not cands:
+                raise SystemExit(f'rebalance: no room for {sh} ({left} files, rooms {room})')
+            n, p = cands[0]
+            best = min((r, t) for t, r in room.items() if r >= n)[1]   # best fit: keeps the big rooms for the big prefixes
+            moves.append((p, sh, best, n))
+            m[p] = best
+            room[best] -= n
+            left -= n
+    for p, a, b, n in moves:
+        db.execute('INSERT OR REPLACE INTO shards VALUES (?, ?)', (p, b))
+    db.commit()
+    mm = shard_map(db)
+    db.executemany('UPDATE files SET shard = ? WHERE path = ?',
+                   [(s2, pth) for pth, cur in db.execute('SELECT path, shard FROM files').fetchall() if (s2 := shard_of(pth, mm)) != cur])
+    db.commit()
+    return moves
+
+
 def shard_map(db):
     m = dict(db.execute('SELECT prefix, shard FROM shards'))
     if not m:
@@ -902,7 +955,7 @@ def deploy_retry(db, sh, worker, noindex, threads):
 # ---------- the whole weekly run ----------
 DEADLINE = 0          # epoch seconds: render stops starting new pages after it (weekly --until)
 DISK_MIN = 1_500_000_000   # bytes free on the SD card below which render stops and deploys what it has
-SHARD_STOP = 99_000   # a shard this full stops the run (plan --force needed); Cloudflare refuses 100 000 (was 95 000; raised 11. 12. 2026 instead of adding Workers: the account has 96/100)
+SHARD_STOP = 95_000   # a shard this full stops the run (plan --force needed); Cloudflare refuses 100 000 (the account has 96/100 Workers: overflow goes to shards with room, see rebalance())
 
 
 def env_file():
@@ -989,6 +1042,16 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             sizes = dict(db.execute('SELECT shard, COUNT(*) FROM files GROUP BY shard ORDER BY shard').fetchall())
             print('shard sizes:', sizes)
             full = [s for s, n in sizes.items() if n > SHARD_STOP]
+            if full and os.environ.get('SPT_REBALANCE'):
+                moves = rebalance(db)
+                after = dict(db.execute('SELECT shard, COUNT(*) FROM files GROUP BY shard ORDER BY shard').fetchall())
+                print('REBALANCE moves (prefix from to files):')
+                for p_, a_, b_, n_ in moves:
+                    print(f'REBALANCE {p_} {a_} {b_} {n_}')
+                print('shard sizes after:', after)
+                only = sorted({b_ for _, _, b_, _ in moves})
+                print(f'REBALANCE deploying only the target shards {only}; flip the routes, then run the full run again')
+                full = []
             if full:
                 raise SystemExit(f'shards over {SHARD_STOP} files: {full} — run plan --force (routes change!)')
             build_search(db, threads)

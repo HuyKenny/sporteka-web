@@ -353,6 +353,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ONLY_SHARDS: ${{ inputs.only }}
+          SPT_REBALANCE: '1'   # TEMPORARY 11. 12. 2026: overflowing shards go to shards with room (no new Workers); remove after the routes are flipped
         run: |
           # Search Console numbers: fetched by the Monday catalog job (data/gsc.json, encrypted state)
           if [ -f data/gsc.json ]; then export GSC_FILE=data/gsc.json; fi
