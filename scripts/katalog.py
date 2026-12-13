@@ -839,6 +839,14 @@ def build(env):
             ns = slugify(nice_brand(bname), 60)
             if ns != bslug and ns in new_brands and bslug not in new_brands:
                 db.execute("INSERT OR REPLACE INTO redirects (from_path, to_path, status) VALUES (?,?,301)", (f'/znacka/{bslug}/', f'/znacka/{ns}/'))
+        # brands we do not send customers to (Decathlon, affiliate paused 10. 12. 2026): their landings and brand page answer 301 to the
+        # category / home page, where the other shops' offers win the visitor
+        for fslug, fbase, fqs in db.execute('SELECT slug, base_slug, qs FROM main.facet_pages').fetchall():
+            if FS.blocked(fqs):
+                db.execute("INSERT OR REPLACE INTO redirects (from_path, to_path, status) VALUES (?,?,301)", (f'/{fslug}/', f'/{fbase}/'))
+                db.execute('DELETE FROM main.facet_pages WHERE slug = ?', (fslug,))
+        for bb in FS.BLOCKED_BRANDS:
+            db.execute("INSERT OR REPLACE INTO redirects (from_path, to_path, status) VALUES (?,?,301)", (f'/znacka/{bb}/', '/'))
         db.commit()
         db.execute('DETACH l')
     db.executemany('INSERT OR IGNORE INTO price_history (product_id, day, min_price) VALUES (?,?,?)', hist_rows)
