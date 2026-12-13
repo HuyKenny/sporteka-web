@@ -120,14 +120,6 @@ ALT.update({'volejbalova-obuv': ['volejbalove boty', 'boty na volejbal'], 'boxer
 
 
 
-# brands of shops we do not send customers to (Decathlon paused the affiliate programme 10. 12. 2026): no landing, even with a hand text
-BLOCKED_BRANDS = {'decathlon'}
-
-
-def blocked(qs):
-    key, _, val = (qs or '').partition('=')
-    return key == 'znacka' and val in BLOCKED_BRANDS
-
 def fold(s):
     s = unicodedata.normalize('NFKD', str(s or '').lower())
     return re.sub(r'\s+', ' ', ''.join(c for c in s if not unicodedata.combining(c))).strip()
@@ -206,8 +198,6 @@ def generate(db, show=0):
         return {n for n in full if len(n) >= 4}
 
     def add(kind, cid, cslug, cname, qs, phrases, extra_filter, label):
-        if blocked(qs):
-            return
         vol, h1 = best(idx, orig, phrases)
         if vol < MIN_VOL[kind] or not h1:
             return
@@ -286,8 +276,6 @@ def generate(db, show=0):
         slug = x['slug']
         if slug not in hand or slug in used or slug in taken or x.get('base') not in cat_by_slug:
             continue
-        if blocked(x['qs']):
-            continue
         cid, cslug, cname = cat_by_slug[x['base']]
         key, _, val = x['qs'].partition('=')
         if key == 'znacka':
@@ -340,7 +328,7 @@ def generate(db, show=0):
             fid += 1
         ids.add(fid)
         rows.append((fid, r['slug'], r['cslug'], r['qs'], r['h1'], t['title'], t['desc'], t['intro'], t['second'], json.dumps(t['faq'], ensure_ascii=False), r['h1'].lower(), r['vol'], MIN_PRODUCTS, r['n'], 0, '2026-11-01'))
-    kept = [tuple(r) for sl, r in prev_rows.items() if sl not in new_slugs and sl not in {x[1] for x in rows} and not blocked(r[3])]
+    kept = [tuple(r) for sl, r in prev_rows.items() if sl not in new_slugs and sl not in {x[1] for x in rows}]
     if kept:   # a text landing whose demand / products fell below the thresholds this week is not dropped (its page is live and indexed)
         print(f'fasety: keeping {len(kept)} landings with hand texts that no longer pass the thresholds', file=sys.stderr)
     db.executemany('INSERT INTO facet_pages (id, slug, base_slug, qs, h1, seo_title, seo_desc, intro_html, second_html, faq_json, keyword, volume, min_products, total, noindex, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows + kept)
