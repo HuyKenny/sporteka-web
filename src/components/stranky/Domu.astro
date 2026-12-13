@@ -28,7 +28,7 @@ const tiles = TOP.slice(0, 12).map((x) => secs.find((s) => s.slug === x)).filter
 const popular = POPULAR.filter(([u]) => (v.tree.bySlug.get(u.slice(1, -1))?.count_total ?? 0) >= 5);
 const brands = v.home.brands.map(([id, n]) => { const b = v.brands.byId.get(id); return b ? { slug: b.slug, name: decode(b.name), n } : null; }).filter((x): x is NonNullable<typeof x> => !!x).slice(0, 18);
 // Homepage shows 14 shops as two rows of 7 (the full list lives on /obchody/); order = who the visitor knows best.
-const FEATURED = ['decathlon.cz', 'sportisimo.cz', 'answear.cz', 'bezvasport.cz', 'd-sport.cz', 'nejoutdoor.cz', 'outdoormarket.cz',
+const FEATURED = ['sportisimo.cz', 'answear.cz', 'bezvasport.cz', 'd-sport.cz', 'nejoutdoor.cz', 'outdoormarket.cz',
 	'hs-sport.cz', 'insportline.cz', 'swix.cz', 'relaxworld.cz', 'trailstore.cz', 'sunshop.cz', 'merinoobchod.cz'];
 const counts = new Map(v.home.shops);
 const shops = FEATURED.filter((d) => (counts.get(d) ?? 0) >= 20).map((d): [string, number] => [d, counts.get(d)!]);
@@ -38,7 +38,7 @@ const FAQ: Array<[string, string]> = [
 	['Jak často aktualizujete ceny?', 'Ceny a dostupnost načítáme pravidelně každý týden, u produktu vždy uvidíte datum poslední aktualizace. Konečnou cenu a velikosti skladem si před nákupem ověřte v obchodě.'],
 	['Jak vybrat správnou velikost bot a oblečení?', 'Řiďte se tabulkou velikostí konkrétní značky, protože střihy se liší. U bot změřte chodidlo večer a přidejte 0,5–1 cm rezervu, u běžeckých a trekových bot spíš víc. U produktu vidíte velikosti, které obchod právě skladem má.'],
 	['Jak poznám skutečnou slevu?', 'Slevu ukazujeme jen tehdy, když ji uvádí obchod (původní a akční cena). Spolehlivější je ale podívat se na graf vývoje ceny u produktu: ukáže, za kolik se produkt prodával v minulosti.'],
-	['Které obchody Sporteka.cz porovnává?', 'Porovnáváme desítky českých a slovenských sportovních e-shopů, od velkých řetězců jako Decathlon nebo Sportisimo po specializované outdoorové, cyklistické a fitness obchody. Úplný seznam najdete na stránce Obchody.'],
+	['Které obchody Sporteka.cz porovnává?', 'Porovnáváme desítky českých a slovenských sportovních e-shopů, od velkých řetězců jako Sportisimo nebo Answear po specializované outdoorové, cyklistické a fitness obchody. Úplný seznam najdete na stránce Obchody.'],
 	['Proč se u bot a oblečení liší ceny podle velikosti?', 'Obchody často zlevňují jen některé velikosti nebo barvy. Ukazujeme nejnižší cenu, za kterou produkt v obchodě skladem je, a seznam velikostí, které obchod právě má.'],
 ];
 const graph = [
