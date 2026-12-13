@@ -174,7 +174,7 @@ NEW['teva'] = dict(
           'Níže přečtete, jak se řady liší, jak převést americké velikosti, jak sandál správně nastavit na noze a jak se o něj starat, aby vydržel víc sezón. Dozvíte se také, kdy je lepší sáhnout po trekové botě.</p>',
     guide='<h2>Sandál od Grand Canyonu</h2>'
           '<p>Teva vznikla v roce 1984 na řece Colorado v Grand Canyonu. Průvodce raftů Mark Thatcher hledal obuv, která ve vodě nespadne z nohy a na skalách drží. Připevnil k obyčejným žabkám pásky na suchý zip a z tohoto nápadu vznikl sportovní sandál. Už v roce 1985 podepsal licenční smlouvu s kalifornskou firmou Deckers, která sandály vyráběla a prodávala. V roce 2002 Deckers od Thatchera koupil všechna práva ke značce a Teva patří do jeho portfolia dodnes, vedle značek UGG a HOKA.</p>'
-          '<p>Od roku 2020 jsou typické pásky Teva vyrobené z recyklovaného polyesteru REPREVE, tedy z vláken získaných z plastových lahví. Na funkci to nic nemění, popruhy jsou stejně pevné a rychle schnou. Na jaře 2026 nahradil dlouholetý model Hurricane XLT2 nástupce Hurricane XLT3 s vyšší vrstvou pěny pod chodidlem a novým zapínáním. V obchodech se obě generace ještě nějakou dobu potkávají.</p>'
+          '<p>Od roku 2020 jsou typické pásky Teva vyrobené z recyklovaného polyesteru REPREVE, tedy z vláken získaných z plastových lahví. Na funkci to nic nemění, popruhy jsou stejně pevné a rychle schnou. Dlouholetý model Hurricane XLT2 nahradil nástupce Hurricane XLT3 s o 5 mm vyšší vrstvou pěny EVA v mezipodešvi a upraveným vzorem podrážky. V obchodech se obě generace ještě mohou potkat.</p>'
           '<h2>Přehled hlavních řad</h2>'
           + T(['Řada', 'Konstrukce', 'Pro koho'], [
               ['Original Universal', 'plochá podrážka, tři pásky, suchý zip na kotníku', 'město, festivaly, lehké výlety'],
@@ -222,7 +222,7 @@ NEW['teva'] = dict(
         ('Jaký je rozdíl mezi Original Universal a Hurricane XLT?',
          'Original Universal má plochou měkkou podrážku a hodí se do města. Hurricane má tvarovanou stélku, polstrované pásky a pevnější podrážku na túry.'),
         ('Čím se liší Hurricane XLT3 od XLT2?',
-         'XLT3 je nástupce uvedený na jaře 2026. Má vyšší vrstvu pěny pod chodidlem a upravené zapínání. Tvar a určení zůstaly podobné.'),
+         'XLT3 je novější nástupce. Podle výrobce a obchodů má o 5 mm vyšší vrstvu pěny EVA v mezipodešvi a upravený vzor podrážky. Tvar a určení zůstaly podobné.'),
         ('Jakou velikost sandálů Teva vybrat?',
          'Podle délky chodidla v tabulce prodejce. Většina modelů se vyrábí jen v celých číslech, při poloviční velikosti rozhoduje délka chodidla v centimetrech.'),
         ('Můžu v sandálech Teva do vody?',
