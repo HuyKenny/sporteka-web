@@ -6,6 +6,7 @@ const NAMES: Record<string, string> = {
   'd-sport.cz': 'D-Sport', 'azfishing.cz': 'AZfishing', 'hs-sport.cz': 'Hs-sport', 'insportline.cz': 'inSPORTline', 'swimaholic.cz': 'Swimaholic',
   '2sport.cz': '2sport', 'e-sportshop.cz': 'E-sportshop', 'skinners.cz': 'Skinners', 'decathlon.cz': 'Decathlon',
   'e-sipky.cz': 'E-šipky',
+  'alza.cz': 'Alza',
   'allegro.cz': 'Allegro',
   'bauerhockey.cz': 'Bauerhockey',
   'lekarna.cz': 'Lékárna.cz',
@@ -54,7 +55,7 @@ export const shopName = (domain: string) => NAMES[domain] ?? domain;
 const COLORS: Record<string, string> = {
   'sportisimo.cz': '#E30613', 'bezvasport.cz': '#00A3E0', 'answear.cz': '#111111', 'footshop.cz': '#111111', '4camping.cz': '#F39200',
   'd-sport.cz': '#E2001A', 'azfishing.cz': '#2E7D32', 'hs-sport.cz': '#0B4EA2', 'insportline.cz': '#E30613', 'swimaholic.cz': '#00A7C4',
-  '2sport.cz': '#F7931E', 'e-sportshop.cz': '#1E5A43', 'skinners.cz': '#2B2B2B', 'decathlon.cz': '#0082C3',
+  '2sport.cz': '#F7931E', 'e-sportshop.cz': '#1E5A43', 'skinners.cz': '#2B2B2B', 'decathlon.cz': '#0082C3', 'alza.cz': '#F7A600',
 };
 /** Bump when a logo file is replaced: /a/* is cached for 30 days by browsers and the edge. */
 const LOGO_V = 7;

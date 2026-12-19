@@ -673,6 +673,14 @@
    "adIds": [],
    "enabled": true,
    "source": "xml"
+  },
+  {
+   "advertiserId": "alza",
+   "name": "Alza.cz",
+   "domain": "alza.cz",
+   "adIds": [],
+   "enabled": true,
+   "source": "xml"
   }
  ]
 }

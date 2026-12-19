@@ -50,7 +50,7 @@ DATA = APP / 'data'
 NEXT = Path(os.environ['SPT_NEXT']) if os.environ.get('SPT_NEXT') else DATA / 'next.db'   # SPT_NEXT: a test build must not touch the real one
 NODE = os.environ.get('SPT_NODE') or ('/home/kenny/.nvm/versions/node/v22.23.1/bin' if Path('/home/kenny/.nvm').exists() else str(Path(shutil.which('node') or '/usr/bin/node').parent))
 BASE = 'https://sporteka.cz'
-MAX_PRODUCTS = int(os.environ.get('SPT_MAX') or 700_000)
+MAX_PRODUCTS = int(os.environ.get('SPT_MAX') or 500_000)   # Kenny 19. 12. 2026: 700 000 → 500 000, only the best and biggest
 INDEX_TOP = 300_000  # only the best-scored products are in the sitemap / indexable; the rest is searchable but noindex
 PRICE_EXEMPT = {'rybarske-lode-a-elektronika', 'kajaky-a-cluny'}   # legitimately expensive leaves inside floored sections
 # tiny hardware nobody searches for as a product (tent guy-line clips …): dropped before clustering, owner's rule 2. 11.
@@ -546,10 +546,29 @@ def select_and_cluster(groups):
     return fixed, sport_brands
 
 
+BRAND_SIZE = {}   # folded brand → number of clusters (set before the cap in build(): bigger brands rank above small ones, Kenny 19. 12. 2026)
+
+
 def score(c):
     shops = len({g['feed'] for g in c})
     lead = c[0]
-    return shops * 100 + (20 if any(g['eans'] for g in c) else 0) + (15 if not lead['fashion_shop'] else 0) + min(lead['variants'], 20) + (10 if lead['imgs'] else 0)
+    big = min(20, BRAND_SIZE.get(K.fold(lead['brand'] or ''), 0) // 50)
+    return shops * 100 + (20 if any(g['eans'] for g in c) else 0) + (15 if not lead['fashion_shop'] else 0) + min(lead['variants'], 20) + (10 if lead['imgs'] else 0) + big
+
+
+def gsc_protected_keys(env):
+    """Product keys (g:<feed>:<group>, ean:<code>) of live products whose page Search Console shows (data/gsc.json): the cap never removes them."""
+    gsc_file, live = DATA / 'gsc.json', live_path(env)
+    if not gsc_file.exists() or not live.exists():
+        return set()
+    slugs = [u.strip('/') for u in json.loads(gsc_file.read_text())['pages'] if u.count('/') == 2 and u != '/']
+    old = sqlite3.connect(f'file:{live}?mode=ro', uri=True)
+    keys = set()
+    for i in range(0, len(slugs), 500):
+        part = slugs[i:i + 500]
+        keys.update(r[0] for r in old.execute(f"SELECT k.key FROM product_keys k JOIN products p ON p.id = k.product_id WHERE p.slug IN ({','.join('?' * len(part))})", part))
+    old.close()
+    return keys
 
 
 # ---------- 4.–5. next.db ----------
@@ -579,10 +598,15 @@ def build(env):
     gc.collect()
     for c in clusters:
         c.sort(key=lambda g: (g['fashion_shop'], -g['variants'], g['price']))
+    BRAND_SIZE.update(collections.Counter(K.fold(c[0]['brand'] or '') for c in clusters))
     clusters.sort(key=score, reverse=True)
     if len(clusters) > MAX_PRODUCTS:
-        log(f'cap: {len(clusters)} → {MAX_PRODUCTS}')
-        clusters = clusters[:MAX_PRODUCTS]
+        # the best-scored clusters (more shops, bigger brands, EAN, image) stay; a cluster whose page Search Console shows is never cut
+        prot = gsc_protected_keys(env)
+        head, tail = clusters[:MAX_PRODUCTS], clusters[MAX_PRODUCTS:]
+        rescued = [c for c in tail if any(f"g:{g['feed']}:{g['gk']}" in prot or any(f'ean:{e}' in prot for e in g['eans']) for g in c)]
+        log(f'cap: {len(clusters)} → {MAX_PRODUCTS} (+{len(rescued)} kept for Search Console)')
+        clusters = head + rescued
 
     live = live_path(env)
     old = sqlite3.connect(live) if live.exists() else None

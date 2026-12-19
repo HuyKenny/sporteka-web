@@ -12,7 +12,7 @@ const DEFAULT_ALLOWED_HOSTS = [
   'anrdoezrs.net', 'jdoqocy.com', 'tkqlhce.com', 'dpbolvw.net', 'kqzyfj.com', 'emjcd.com',
   'ehub.cz', 'go.dognet.com', 'login.affial.com', 'tracking.affiliateport.eu',
   'sportisimo.cz', 'bezvasport.cz', 'answear.cz', 'footshop.cz', '4camping.cz', 'd-sport.cz', 'azfishing.cz', 'hs-sport.cz',
-  'insportline.cz', 'swimaholic.cz', '2sport.cz', 'e-sportshop.cz', 'skinners.cz', 'decathlon.cz', 'spartoo.cz',
+  'insportline.cz', 'swimaholic.cz', '2sport.cz', 'e-sportshop.cz', 'skinners.cz', 'decathlon.cz', 'spartoo.cz', 'alza.cz',
 ];
 
 function isSafeTarget(url: unknown, extra = ''): url is string {

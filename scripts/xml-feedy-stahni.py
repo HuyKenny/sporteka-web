@@ -20,6 +20,7 @@ used for feeds added after the main secret was created (the secret cannot be rea
 category_path | Title | Brand | Deeplink1 | ImgUrl.. | search_price | price_old | Size | stock_status ...), streamed line by line.
 "sport_only": true keeps only sport-ish items of brands in the catalogue (sub-brands like "ADIDAS PERFORMANCE" / "Nike Sportswear" count as their brand).
 "enabled": false in a feeds[] entry skips that shop (not sport).
+alza[]: {id, name, domain, url, idp, banner_id, include_pt, exclude_pt, assume_czk}  Alza Google feed; every link is rewritten to our idp/banner_id; include_pt / exclude_pt = regexes on product_type.
 A failed download keeps the previous file (same for a feed that shrank below half of the last run).
 """
 import csv
@@ -32,7 +33,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 APP = Path(__file__).resolve().parent.parent
@@ -190,6 +191,8 @@ def convert(shop, resp, link_of):
                     continue
                 price, cur = price_of(one(d, "price"))
                 sale, scur = price_of(one(d, "sale_price"))
+                if shop.get("assume_czk") and not cur:           # Alza prints "209.00" without a currency code
+                    cur = "CZK"
                 if not cur or cur != "CZK" or (sale and scur not in ("", "CZK")):
                     continue
                 path = one(d, "product_type") or one(d, "google_product_category")
@@ -207,6 +210,10 @@ def convert(shop, resp, link_of):
                        "gpc": "", "imgs": d.get("IMGURL_ALTERNATIVE", [])[:6], "col": next((v for k, v in params.items() if "barva" in k or "color" in k), ""),
                        "size": size, "sex": sex_of(next((v for k, v in params.items() if "pohlav" in k or "gender" in k), "")),
                        "mat": next((v for k, v in params.items() if "materi" in k), "")}
+            if shop.get("include_pt") and not re.search(shop["include_pt"], path):      # feed category allowlist / blocklist (Alza: sport only)
+                continue
+            if shop.get("exclude_pt") and re.search(shop["exclude_pt"], path):
+                continue
             if not (pid and title and url and img and price > 0) or pid in seen:
                 continue
             seen.add(pid)
@@ -221,6 +228,8 @@ def convert(shop, resp, link_of):
                 rec["b"] = nb
                 rec["size"] = re.sub(r"x[^\d]*střih.*$", "", rec["size"]).strip()      # "140xregular střih" -> "140"
             plain, go = link_of(url)
+            if not go:
+                continue
             rec.update({"id": pid, "t": title, "d": re.sub(r"<[^>]+>", " ", rec["d"])[:900], "pt": [re.sub(r"\s*[>|/]\s*", " > ", path).strip()],
                         "p": str(max(price, sale)), "cur": "CZK", "sp": str(sale) if sale and sale < price else "", "img": img, "age": "", "url": plain, "go": go, "upd": "",
                         "seller": "", "ship": ""})
@@ -453,6 +462,20 @@ def main():
         def link_of(u, chid=s["chid"]):
             u = u.replace("&amp;", "&")
             return (u, u) if "go.dognet.com" in u else (u, f"https://go.dognet.com/?chid={chid}&url=" + quote(u, safe=""))
+        total += run(s, s["url"], link_of)
+    # Alza: the feed carries the generator's partner ids (idp/banner_id); they are always replaced by ours (public link parameters)
+    for s in cfg.get("alza", []):
+        if (only and s["id"] not in only) or (not only and s.get("enabled") is False):
+            continue
+
+        def link_of(u, idp=str(s["idp"]), bid=str(s["banner_id"])):
+            u = u.replace("&amp;", "&")
+            x = urlsplit(u)
+            if x.scheme != "https" or x.hostname != "www.alza.cz" or not (idp.isdigit() and bid.isdigit()):
+                return (u, "")                                  # empty go link: the row is dropped (no foreign affiliate id leaves the site)
+            q = [(k, v) for k, v in parse_qsl(x.query, keep_blank_values=True) if k not in ("idp", "banner_id")]
+            plain = urlunsplit((x.scheme, x.netloc, x.path, urlencode(q), ""))
+            return (plain, urlunsplit((x.scheme, x.netloc, x.path, urlencode(q + [("idp", idp), ("banner_id", bid)]), "")))
         total += run(s, s["url"], link_of)
     for s in cfg.get("tradedoubler", []):
         if (only and s["id"] not in only) or (not only and s.get("enabled") is False):
