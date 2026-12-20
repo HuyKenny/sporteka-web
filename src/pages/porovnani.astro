@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+export const prerender = false;
+---
+<Base title="Porovnání produktů | Sporteka" robots={['noindex','follow']} pageType="page">
+	<div class="w nastroje">
+		<h1>Porovnání produktů</h1>
+		<p>Na kartě nebo v detailu vyberte až čtyři produkty. Výběr se ukládá v tomto prohlížeči.</p>
+		<p><a class="lnk" href="/kategorie/">Vybrat další produkt</a></p>
+		<noscript>Pro porovnání je potřeba zapnout JavaScript.</noscript>
+		<section id="srovnani">
+			<p role="status"></p>
+			<div class="tw" tabindex="0" role="region" aria-label="Srovnání vybraných produktů" hidden><table class="ct"></table></div>
+			<p class="pozn" hidden>Ceny vycházejí z nejlevnější nabídky v detailu. Dopravu přičítáme jen v případě, že ji obchod uvedl. Cenu a dostupnost velikosti si ověřte před nákupem.</p>
+		</section>
+	</div>
+</Base>

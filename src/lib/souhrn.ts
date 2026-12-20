@@ -54,12 +54,14 @@ export function productSummary(x: SummaryInput): string[] {
   if (x.cat && ps && ps.length >= 20) {
     let below = 0;
     while (below < ps.length && ps[below]! < cur) below++;
-    const pct = Math.round((below / ps.length) * 100);
-    const median = ps[Math.floor(ps.length / 2)]!;
+    let end = below;
+    while (end < ps.length && ps[end] === cur) end++;
+    const above = ps.length - end;
+    const median = (ps[Math.floor(ps.length / 2)]! + ps[Math.floor((ps.length - 1) / 2)]!) / 2;
     const cat = `<a href="/${x.cat.slug}/">${esc(x.cat.name)}</a>`;
-    if (pct <= 25) out.push(`V kategorii ${cat} patří k levnější čtvrtině: dražších je ${100 - pct} % z ${cislo(ps.length)} modelů (polovina stojí víc než ${cena(median)}).`);
-    else if (pct >= 75) out.push(`V kategorii ${cat} patří k dražší čtvrtině: levnějších je ${pct} % z ${cislo(ps.length)} modelů, polovina stojí do ${cena(median)}.`);
-    else out.push(`Cenou je ve středu kategorie ${cat}: polovina z ${cislo(ps.length)} modelů stojí do ${cena(median)}.`);
+    const band = above >= .75 * ps.length ? 'Produkt patří do nejlevnější čtvrtiny. '
+      : below >= .75 * ps.length ? 'Produkt patří do nejdražší čtvrtiny. ' : '';
+    out.push(`${band}V kategorii ${cat} je medián cen ${cislo(ps.length)} produktů ${cena(median)}. Levnějších je ${cislo(below)}, dražších ${cislo(above)}.`);
   }
 
   // 3. shop spread and sizes only one shop has

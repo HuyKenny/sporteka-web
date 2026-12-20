@@ -53,7 +53,8 @@ export function card(c: Card, i: number): string {
   return `<li><article class="k"><div class="k__img">${img ? `<img src="${esc(img)}" alt="${esc(name)}" width="240" height="240" loading="${i < 4 ? 'eager' : 'lazy'}" decoding="async">` : ''}`
     + `${disc >= 10 ? `<span class="k__s">−${disc} %</span>` : ''}</div><h3 class="k__n"><a href="${href}">${esc(name)}</a></h3>`
     + (price ? `<p class="k__p num"><span>${esc(price)}</span></p><p class="k__m"><span class="${stock ? 'dot' : 'dot dot--no'}"></span>${shops > 1 ? `v ${shops} obchodech` : 'v 1 obchodě'}</p>` : '<p class="k__m">Teď není v nabídce</p>')
-    + `<a class="btn ${shops > 1 ? 'btn--o' : 'btn--g'} k__b" href="${href}" tabindex="-1">${shops > 1 ? 'Porovnat ceny' : 'Zobrazit'}</a></article></li>`;
+    + `<a class="btn ${shops > 1 ? 'btn--o' : 'btn--g'} k__b" href="${href}" tabindex="-1">${shops > 1 ? 'Porovnat ceny' : 'Zobrazit'}</a>`
+    + (price ? `<button type="button" class="do-srovnani" data-compare="${esc(slug)}" data-title="${esc(name)}" data-amount="${price.replace(/\D/g,'')}" data-shops="${shops}" data-availability="${stock}">Porovnat</button>` : '') + '</article></li>';
 }
 
 /** /hledat/?s= */

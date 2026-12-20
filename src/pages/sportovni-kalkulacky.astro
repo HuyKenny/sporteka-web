@@ -1,0 +1,67 @@
+---
+import Base from '../layouts/Base.astro';
+import { BASE } from '../lib/site';
+export const prerender = false;
+---
+<Base title="Běžecká kalkulačka tempa a ceny za kilometr | Sporteka" description="Přepočítejte čas závodu na tempo a rychlost. Porovnejte, kolik stojí kilometr běhu ve dvou párech bot při různém nájezdu." canonical={BASE + '/sportovni-kalkulacky/'} robots={['index','follow']} pageType="page">
+	<div class="w nastroje">
+		<h1>Běžecké kalkulačky</h1>
+		<p>Spočítejte si tempo na závod a zjistěte, jak se liší náklady na kilometr u dvou párů bot.</p>
+		<div class="vypocty">
+			<section id="tempo">
+				<h2>Tempo a cílový čas</h2>
+				<form>
+					<label>Vzdálenost v km<input name="km" type="number" step="any" min="0.01" max="1000" required value="10"/></label>
+					<div class="trasy">{[5, 10, 21.0975, 42.195].map((km,i) => <button type="button" data-km={km}>{['5 km','10 km','Půlmaraton','Maraton'][i]}</button>)}</div>
+					<div class="pole">
+						<label>Hodiny<input name="h" type="number" min="0" max="999" required value="0"/></label>
+						<label>Minuty<input name="m" type="number" min="0" max="59" required value="50"/></label>
+						<label>Sekundy<input name="s" type="number" min="0" max="59" required value="0"/></label>
+					</div>
+					<output aria-live="polite"></output>
+				</form>
+				<p>Čas dělíme počtem kilometrů a tempo zaokrouhlujeme na sekundy. Pro 10 km za 50 minut vychází 5 minut na kilometr.</p>
+				<a class="lnk" href="/bezecka-obuv/">Prohlédnout běžecké boty</a>
+			</section>
+			<section id="naklady">
+				<h2>Kolik stojí kilometr v botách?</h2>
+				<form>
+					{['A','B'].map((pair) => <fieldset><legend>Pár {pair}</legend>
+						<div class="pole">
+							<label>Cena v Kč<input name={'price' + pair} type="number" step="any" min="1" max="1000000" required value={pair === 'A' ? 2400 : 3000}/></label>
+							<label>Odhadovaný nájezd v km<input name={'km' + pair} type="number" min="1" max="100000" required value={pair === 'A' ? 600 : 800}/></label>
+						</div>
+					</fieldset>)}
+					<output aria-live="polite"></output>
+				</form>
+				<p>Cenu páru dělíme odhadovaným nájezdem. Výchozí hodnoty slouží jako příklad. Skutečná životnost závisí na povrchu, stylu běhu a opotřebení.</p>
+				<a class="lnk" href="/cenovy-prehled/">Srovnat ceny vybavení</a>
+			</section>
+		</div>
+		<noscript>Automatický výpočet vyžaduje JavaScript.</noscript>
+	</div>
+</Base>
+<script>
+	const fmt = (n: number) => n.toLocaleString('cs-CZ', { maximumFractionDigits: 2 });
+	const time = (seconds: number) => Math.floor(seconds/60) + ':' + String(seconds % 60).padStart(2, '0');
+	for (const form of document.querySelectorAll<HTMLFormElement>('.vypocty form')) {
+		const input = (key: string) => form.elements.namedItem(key) as HTMLInputElement;
+		const n = (key: string) => input(key).valueAsNumber;
+		const output = form.querySelector('output')!;
+		function update() {
+			if (!form.checkValidity()) { output.value = 'Zkontrolujte zadané hodnoty.'; return; }
+			if (form.closest('#tempo')) {
+				const sec = 3600*n('h') + 60*n('m') + n('s');
+				output.value = sec > 0 ? time(Math.round(sec/n('km'))) + ' min/km · ' + fmt(n('km') * 3600/sec) + ' km/h' : 'Zadejte čas větší než nula.';
+			} else {
+				const a = n('priceA')/n('kmA'), b = n('priceB')/n('kmB');
+				output.value = 'A ' + fmt(a) + ' Kč/km · B ' + fmt(b) + ' Kč/km. ' +
+					(Math.abs(a-b) < .005 ? 'Cena vychází stejně.' : 'Pár ' + (a < b ? 'A' : 'B') + ' ušetří ' + fmt(Math.abs(a-b)*100) + ' Kč na 100 km.');
+			}
+		}
+		for (const el of form.querySelectorAll<HTMLButtonElement>('button[data-km]')) el.addEventListener('click', () => { input('km').value = el.dataset.km!; update(); });
+		form.addEventListener('input', update);
+		form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
+		update();
+	}
+</script>

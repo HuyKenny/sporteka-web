@@ -3,7 +3,7 @@
 import { datum, texturize } from '../lib/format';
 import type { BlogMeta, Guide } from '../lib/guides';
 import Ik from './Ik.astro';
-interface Props { slug: string; g: Guide; b?: BlogMeta; h?: 'h2' | 'h3'; eager?: boolean }
+interface Props { slug: string; g: Guide; b?: BlogMeta | undefined; h?: 'h2' | 'h3'; eager?: boolean }
 const { slug, g, b, h = 'h2', eager = false } = Astro.props;
 const H = h;
 const date = b?.published ?? g.updated;

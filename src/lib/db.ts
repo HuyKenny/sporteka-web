@@ -10,6 +10,7 @@ export interface Cat {
 }
 export interface CatFull extends Cat { description_html: string; second_html: string; seo_title: string; seo_desc: string; seo_robots: string; guide_html: string; faq_json: string }
 export interface Card {
+  variantCount?: number;
   id: number; slug: string; name: string; image: string; min_price: number; offer_count: number; shop_count: number;
   best_domain: string; primary_cat: number; go_slug: string | null; target_url?: string | null; disc_pct: number; in_stock: number;
 }
