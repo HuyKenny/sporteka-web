@@ -2,6 +2,7 @@
 // matching the WordPress/Rank Math output. Templates only render what these return.
 import { cached, listingSnapshot, type Connections, type Overview } from './catalogue';
 import { renderNow } from './now';
+import { keepPublishedBrandLinks } from './editorial-links';
 import {
   ancestry, brandList, catImages, catPrices, catTree, hasCatGuide, cardsByIds, facets, listDiscounted, listPosts, listProducts, loadBrand, loadCategory, loadPost, loadProduct,
   postCat, latestPosts, relatedPosts, relatedProducts, searchProducts, siteCache,
@@ -51,6 +52,7 @@ function collection(url: string, title: string) {
 
 // ---------- category ----------
 import { FACET_TEXTS, hasFacetText } from './facet-texts';
+import { facetFilters } from './facet-query';
 import brandTexts from '../texts/znacky.json';
 const BRAND_TEXTS = brandTexts as unknown as Record<string, { seo_title?: string; seo_desc?: string; description_html?: string; guide_html?: string; faq_json?: string }>;
 export interface FacetPage {
@@ -64,9 +66,8 @@ export async function facetView(db: D1Database, id: number, page: number, sp: UR
   const tree = await catTree(db);
   const base = tree.bySlug.get(fp.base_slug);
   if (!base) return null;
-  const merged = new URLSearchParams(fp.qs);
-  for (const k of new Set([...sp.keys()])) { merged.delete(k); for (const v of sp.getAll(k)) merged.append(k, v); }
-  return categoryView(db, base.id, page, merged, { fp, user: sp });
+  const { merged, user } = facetFilters(new URLSearchParams(fp.qs), sp);
+  return categoryView(db, base.id, page, merged, { fp, user, requested: sp });
 }
 
 /** One sentence of facts above a category listing (what Heureka and Zboží show first): products, shops, price range,
@@ -86,7 +87,7 @@ function catDataLine(fc: Awaited<ReturnType<typeof facets>>, brands: Awaited<Ret
   return `<p class="kg-data">${s}</p>`;
 }
 
-export async function categoryView(db: D1Database, catId: number, page: number, sp: URLSearchParams, facet?: { fp: FacetPage; user: URLSearchParams }) {
+export async function categoryView(db: D1Database, catId: number, page: number, sp: URLSearchParams, facet?: { fp: FacetPage; user: URLSearchParams; requested: URLSearchParams }) {
   const [cat0, tree, fc, brands, imgs, lands] = await Promise.all([loadCategory(db, catId), catTree(db), facets(db, `f:${catId}`), brandList(db), catImages(db),
     facet ? Promise.resolve([] as FacetPage[]) : db.prepare('SELECT * FROM facet_pages WHERE noindex = 0 AND total >= min_products AND base_slug = (SELECT slug FROM categories WHERE id = ?)').bind(catId).all<FacetPage>().then((r) => r.results.filter((x) => hasFacetText(x.slug))).catch(() => [] as FacetPage[])]);
   if (!cat0) return null;
@@ -96,7 +97,8 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
   const ft = fp ? FACET_TEXTS[fp.slug] : undefined;
   const cat = fp ? { ...cat0, name: fp.h1, seo_title: ft?.seo_title ?? fp.seo_title, seo_desc: ft?.seo_desc ?? fp.seo_desc, description_html: ft?.description_html ?? fp.intro_html, second_html: ft ? '' : fp.second_html, guide_html: ft?.guide_html ?? '', faq_json: ft?.faq_json ?? fp.faq_json, seo_robots: '' } : cat0;
   const f = parseFilters(sp);
-  const filtered = fp ? isFiltered(parseFilters(facet!.user)) : isFiltered(f);
+  const userFilters = facet ? parseFilters(facet.user) : f;
+  const filtered = facet ? isFiltered(parseFilters(facet.requested)) : isFiltered(f);
   // facet landings of this category: filter value → landing slug (the filter links lead to the clean URL)
   const landings: Record<string, string> = {};
   for (const l of lands) { const k = only(parseFilters(new URLSearchParams(l.qs))); if (k) landings[k] = l.slug; }
@@ -135,11 +137,14 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
   // robots as on WordPress (live snapshot at the migration: thin categories outside the priority list are noindex),
   // plus an emptied category
   const noindex = fp ? fp.noindex === 1 || (stats?.count ?? total) < fp.min_products || !hasFacetText(fp.slug) : cat.noindex === 1 || cat.seo_robots.toLowerCase().includes('noindex') || total === 0;
+  const editorialLinks = (value: string) => keepPublishedBrandLinks(value, brands.publishedSlugs);
   let faq: Array<{ q: string; a: string }> = [];
-  try { faq = page === 1 && cat.faq_json ? JSON.parse(cat.faq_json) : []; } catch { /* broken JSON = no FAQ */ }
+  try {
+    if (page === 1 && cat.faq_json) faq = (JSON.parse(cat.faq_json) as typeof faq).map((f) => ({ ...f, a: editorialLinks(f.a) }));
+  } catch { /* broken JSON = no FAQ */ }
   const meta: Meta = {
     title, description: descFrom(cat.seo_desc, cat.description_html, { term: decode(cat.name), clamp: true, n: count, from: lowest },
-      fc?.n ? `Porovnejte ceny ${cislo(fc.n)} produktů z kategorie ${decode(cat.name)} v ${fc.s.length} ověřených e-shopech.${fc.lo ? ` Ceny od ${cislo(fc.lo)} Kč, velikosti skladem a filtry podle značky.` : ''}` : '', page),
+      !fp && fc?.n ? `Porovnejte ceny ${cislo(fc.n)} produktů z kategorie ${decode(cat.name)} v ${fc.s.length} ověřených e-shopech.${fc.lo ? ` Ceny od ${cislo(fc.lo)} Kč, velikosti skladem a filtry podle značky.` : ''}` : '', page),
     // filtered / re-sorted listings: noindex, follow and no canonical (the indexable listing is the plain URL)
     ...(noindex || filtered ? {} : { canonical: url }), robots: filtered ? ['noindex', 'follow'] : robots(noindex, cat.seo_robots),
     ...(page > 1 && !filtered ? { prev: abs(pagePath(base, page - 1)) } : {}),
@@ -154,9 +159,11 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
     jsonLd: [], shortOrg: true, ogType: 'website',
   };
   return {
-    meta, cat, crumbs, items, total, stats, models, page, pages, base, f, qs: toQuery(fp ? parseFilters(facet!.user) : f), kids, kidsTitle, tree, fc, brands, imgs, landings, faq,
+    meta, cat: { ...cat, description_html: editorialLinks(cat.description_html), second_html: editorialLinks(cat.second_html) },
+    crumbs, items, total, stats, models, page, pages, base, f: userFilters, qs: toQuery(userFilters), kids: fp ? [] : kids, kidsTitle, tree, fc, brands, imgs, landings, faq,
+    lockedFilters: fp ? [...new Set(new URLSearchParams(fp.qs).keys())] : undefined,
     popular: lands.filter((x) => !models.some((m) => m.slug === x.slug)).sort((x, y) => y.volume - x.volume).slice(0, 12).map((l) => ({ slug: l.slug, h1: l.h1 })),
-    guide: page === 1 && !filtered ? cat.guide_html : '',
+    guide: page === 1 && !filtered ? editorialLinks(cat.guide_html) : '',
     dataLine: page === 1 && !filtered && !fp ? catDataLine(fc, brands) : '',
     guides: page === 1 && !filtered ? guidesFor(chain.map((c) => c.slug)) : [],
     isFiltered: filtered,

@@ -2,6 +2,7 @@
 // listing's most popular products (scripts/staticky.py build_filters), the cards come in files of 100 (<n>.json).
 // Runs only when the URL carries a filter, a sort or ?strana= — the plain listing is the static HTML itself.
 import { card, esc, type Card } from './hledat';
+import { facetFilters } from '../lib/facet-query';
 
 type Row = [number, number, number | number[], number, number, number, number[]];
 interface Data { n: number; c: number; b: string[]; s: string[]; p: string[]; r: Row[] }
@@ -30,21 +31,21 @@ async function listing(): Promise<{ key: string; fixed: URLSearchParams } | null
 }
 
 export async function run(form: HTMLFormElement): Promise<void> {
-  const own = new URLSearchParams(location.search);
-  own.delete('s');
-  if (![...own.keys()].length) return;
+  const query = new URLSearchParams(location.search);
+  query.delete('s');
+  if (!query.size) return;
   const at = await listing();
   if (!at) return;
+  const { user: own, merged: sp } = facetFilters(at.fixed, query);
+  if (!own.size) return;
   const data = await get<Data>(`/_f/${at.key}/a.json`);
   if (!data) return;
-  const sp = new URLSearchParams(at.fixed);
-  for (const [k, v] of own) sp.set(k, v);
   const sort = sp.get('orderby') ?? 'pop';
   const min = num(sp.get('min_price')), max = num(sp.get('max_price'));
-  const brands = new Set(list(sp.get('znacka'))), shops = new Set(list(sp.get('obchod')));
+  const brands = new Set(list(sp.getAll('znacka').join(','))), shops = new Set(list(sp.getAll('obchod').join(',')));
   const stock = sp.get('skladem') === '1', disc = sp.get('sleva') === '1';
   const want = new Map<string, Set<string>>();
-  for (const [k, v] of sp) if (k.startsWith('p_')) want.set(k.slice(2), new Set(list(v)));
+  for (const k of new Set(sp.keys())) if (k.startsWith('p_')) want.set(k.slice(2), new Set(list(sp.getAll(k).join(','))));
   // parameter value index → "key=value"; per wanted key the matching indexes
   const wantIdx = [...want].map(([k, vals]) => new Set(data.p.flatMap((pv, i) => (vals.has(pv.slice(k.length + 1)) && pv.startsWith(k + '=') ? [i] : []))));
   const shopIdx = new Set(data.s.flatMap((d, i) => (shops.has(d) ? [i] : [])));
@@ -112,7 +113,7 @@ export async function run(form: HTMLFormElement): Promise<void> {
       el.checked = on;
       if (on && !at.fixed.has(name)) {
         const label = el.closest('label')?.querySelector('span')?.textContent ?? v;
-        const rest = list(own.get(name)).filter((x) => x !== v);
+        const rest = list(own.getAll(name).join(',')).filter((x) => x !== v);
         chips.push([label, qs({ [name]: rest.length ? rest.join(',') : null, strana: null })]);
       }
     }

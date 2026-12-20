@@ -26,11 +26,13 @@ interface Props {
 	links?: { title: string; items: Array<{ slug: string; name: string; count: number }>; current?: string } | undefined;
 	f: FilterState; fc: Facets | null; brands: { byId: Map<number, BrandLite>; bySlug: Map<string, BrandLite> }; cats?: Map<number, Cat> | undefined;
 	landings?: Record<string, string> | undefined;
+	/** Fixed query keys of the landing; the category-wide counts do not apply here. */
+	lockedFilters?: string[] | undefined;
 	/** most searched facet landings of this category ("Dámské běžecké boty"): crawlable, visible on mobile too */
 	popular?: Array<{ slug: string; h1: string }> | undefined;
 	items: Card[]; total: number; page: number; pages: number; base: string; qs: string; empty?: string | undefined;
 }
-const { crumbs, h1, icon, introHtml, tiles = [], tilesTitle = 'Podkategorie', links, f, fc, brands, cats, landings, popular = [], items, total, page, pages, base, qs, empty = 'Tady zatím nic není.' } = Astro.props;
+const { crumbs, h1, icon, introHtml, tiles = [], tilesTitle = 'Podkategorie', links, f, fc, brands, cats, landings, lockedFilters, popular = [], items, total, page, pages, base, qs, empty = 'Tady zatím nic není.' } = Astro.props;
 // active filters as removable chips
 const chips: Array<[string, string]> = [];
 const url = (s: FilterState) => base + toQuery(s);
@@ -66,7 +68,7 @@ const plain = withFilter(f, { min: undefined, max: undefined, znacka: [], obchod
 		<nav class="pop" aria-label="Často hledané"><span>Často hledané:</span><ul>{popular.map((l) => <li><a href={`/${l.slug}/`}>{l.h1}</a></li>)}</ul></nav>
 	)}
 	<div class="lv">
-		<Filtry action={base} f={f} fc={fc} brands={brands} links={links} cats={cats} landings={landings} />
+		<Filtry action={base} f={f} fc={fc} brands={brands} links={links} cats={cats} landings={landings} lockedFilters={lockedFilters} />
 		<div>
 			<div class="lt">
 				<button type="button" class="btn btn--g fbtn" data-filtry><Ik id="filtr" />Filtry{chips.length > 0 && ` (${chips.length})`}</button>

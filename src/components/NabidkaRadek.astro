@@ -4,14 +4,14 @@ import type { Offer } from '../lib/db';
 import { cena } from '../lib/format';
 import { goHref } from '../lib/golink';
 import { shopLogo, shopName } from '../lib/shops';
+import { listedOfferSizes } from '../lib/offer-sizes';
 interface Props { o: Offer; nej: boolean; n?: number | undefined }
 const { o, nej, n = 1 } = Astro.props;
 const logo = shopLogo(o.domain);
 const varianty = n > 1 ? ` · ${n} ${n < 5 ? 'varianty' : 'variant'} v obchodě` : '';
 let seller = '';
 try { seller = o.extra ? (JSON.parse(o.extra).seller ?? '') : ''; } catch { /* no extra */ }
-let vel: string[] = [];
-try { vel = o.sizes ? JSON.parse(o.sizes) : []; } catch { /* no sizes */ }
+const vel = listedOfferSizes(o);
 const stav = o.stock === 1 ? ['ok', 'Skladem'] : o.stock === -1 ? ['no', 'Není skladem'] : ['', 'Dostupnost ověřte v obchodě'];
 const doprava = o.delivery_price === null || o.delivery_price === undefined ? '' : o.delivery_price === 0 ? 'Doprava zdarma' : `Doprava od ${cena(o.delivery_price)}`;
 ---
@@ -21,7 +21,7 @@ const doprava = o.delivery_price === null || o.delivery_price === undefined ? ''
 			<div class="ot__n">{logo ? <img class="ot__lg" src={logo.src} alt={shopName(o.domain)} width={logo.w} height={logo.h} loading="lazy" decoding="async" /> : <b>{shopName(o.domain)}</b>}{nej && <span class="ot__nej">Nejnižší cena</span>}</div>
 			<small>{o.title}{varianty}</small>
 			{seller && <span class="ot__vel">Prodejce: {seller} (přes {shopName(o.domain)})</span>}
-			{vel.length > 0 && <span class="ot__vel">Velikosti: {vel.slice(0, 14).join(', ')}{vel.length > 14 ? ` a dalších ${vel.length - 14}` : ''}</span>}
+			{vel.length > 0 && <span class="ot__vel">Velikosti uvedené obchodem: {vel.slice(0, 14).join(', ')}{vel.length > 14 ? ` a dalších ${vel.length - 14}` : ''}</span>}
 		</div>
 	</div>
 	<div class="ot__dv">

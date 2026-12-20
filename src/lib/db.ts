@@ -178,12 +178,15 @@ export async function listDiscounted(db: D1Database, q: ListQuery): Promise<{ it
 }
 
 export interface BrandLite { id: number; slug: string; name: string; count: number }
-let brandMemo: { at: number; byId: Map<number, BrandLite>; bySlug: Map<string, BrandLite> } | null = null;
-/** All brands (638 rows), memoised per isolate for 10 minutes — facet labels, suggestions, homepage. */
+let brandMemo: { at: number; byId: Map<number, BrandLite>; bySlug: Map<string, BrandLite>; publishedSlugs: Set<string> } | null = null;
+/** Indexable brands for facets, suggestions and home, and published brand routes for editorial links. */
 export async function brandList(db: D1Database) {
   if (brandMemo && Date.now() - brandMemo.at < 600_000) return brandMemo;
-  const rows = (await db.prepare("SELECT id, slug, name, count FROM brands WHERE noindex = 0 AND count > 0").all<BrandLite>()).results;
-  brandMemo = { at: Date.now(), byId: new Map(rows.map((b) => [b.id, b])), bySlug: new Map(rows.map((b) => [b.slug, b])) };
+  // Match listing_paths() in scripts/staticky.py: the static brand route exists only while count > 0.
+  const published = (await db.prepare("SELECT id, slug, name, count, noindex FROM brands WHERE count > 0").all<BrandLite & { noindex: number }>()).results;
+  const rows = published.filter((b) => b.noindex === 0);
+  brandMemo = { at: Date.now(), byId: new Map(rows.map((b) => [b.id, b])), bySlug: new Map(rows.map((b) => [b.slug, b])),
+    publishedSlugs: new Set(published.map((b) => b.slug)) };
   return brandMemo;
 }
 
