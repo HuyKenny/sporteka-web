@@ -279,6 +279,17 @@ MODELS = [
     ('Asics Gel-Rocket', 'sportovni-obuv', r'asics', r'gel.?rocket'),
     ('Puma Smash', 'tenisky', r'puma', r'(^|\W)smash'),
     ('Salomon XA Pro 3D', 'sportovni-obuv', r'salomon', r'xa.?pro'),
+    # Model ranges with own guides in src/data/modelove-rady.json. Require brand and token boundaries.
+    ('Nike Shox', 'tenisky', r'\bnike\b', r'\bshox\b'),
+    ('Nike Shox TL', 'tenisky', r'\bnike\b', r'\bshox[\s-]+tl\b'),
+    ('Adidas SL 72', 'tenisky', r'\badidas\b', r'\bsl[\s-]?72\b'),
+    ('New Balance 1000', 'tenisky', r'\b(?:new balance|nb)\b', r'\b(?:new balance|nb)\s+[mu]?1000\b'),
+    ('Asics Gel-Kayano 14', 'sportovni-obuv', r'\basics\b', r'\bkayano[\s-]?14\b'),
+    ('Asics Gel-Nimbus 27', 'sportovni-obuv', r'\basics\b', r'\bnimbus[\s-]?27\b'),
+    ('Salomon Speedcross 6', 'sportovni-obuv', r'\bsalomon\b', r'\bspeedcross[\s-]?6\b'),
+    ('Salomon Sense Ride 5', 'sportovni-obuv', r'\bsalomon\b', r'\bsense[\s-]?ride[\s-]?5\b'),
+    ('Brooks Glycerin', 'sportovni-obuv', r'\bbrooks\b', r'\bglycerin\b'),
+    ('Reebok Club C 85', 'tenisky', r'\breebok\b', r'\bclub[\s-]?c[\s-]?85\b'),
 ]
 _MODELS = [(n, base, re.compile(b) if b else None, re.compile(m)) for n, base, b, m in MODELS]
 
