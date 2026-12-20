@@ -10,6 +10,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 PICKS = frozenset((APP / 'src/texts/vyber-produktu.txt').read_text().splitlines())
 TOOLS = ('sportovni-kalkulacky', 'porovnani', 'cenovy-prehled')
+MODEL_GUIDES = APP / 'src/data/modelove-rady.json'
 BATCH = 5000
 COLORS = set('cerna bila seda modra cervena zelena zluta oranzova ruzova fialova hneda bezova zlata stribrna tyrkysova vinova khaki \
 black white gray grey blue red green yellow orange pink purple brown beige gold silver navy'.split())
@@ -118,6 +119,8 @@ def prepare(db, per_page, max_pages):
     sitemap_parts(db)
     # A missing filter must never silently become an unfiltered copy of the parent.
     hand = {s for s, t in json.loads((APP / 'src/texts/fasety.json').read_text()).items() if t.get('guide_html')}
+    extra = {s for s, t in json.loads(MODEL_GUIDES.read_text()).items() if t.get('guide_html')}
+    hand.update(extra)
     brands = dict(db.execute('SELECT id, slug FROM brands'))
     params = defaultdict(dict)
     for pid, key, value in db.execute("SELECT product_id,key,value FROM product_params WHERE key IN ('barva','pro','model')"):
@@ -193,11 +196,11 @@ def prepare(db, per_page, max_pages):
         for sub, qs, title, minimum, disabled in sorted(facets[slug], key=lambda f: (f[0] not in hand, f'/{f[0]}/' not in PICKS)):
             match = filters.get(qs, set())
             signature = frozenset(match)
-            hide_sub = disabled or len(match) < minimum or signature in seen
+            substats = save(sub, match)
+            hide_sub = disabled or len(match) < minimum or signature in seen or (sub in extra and substats['total'] < 3)
             if not hide_sub and sub in hand:
                 seen.add(signature)
             db.execute('UPDATE facet_pages SET total=?,noindex=? WHERE slug=?', (len(match), int(hide_sub), sub))
-            substats = save(sub, match)
             if qs.startswith('p_model=') and not hide_sub and sub in hand:
                 models.append(dict(slug=sub, name=title, base=slug, **substats))
                 for i in sorted(match):

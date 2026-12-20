@@ -120,6 +120,37 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(pages['/test/'],'main')
         state.close()
 
+    def test_model_guides(self):
+        import parametry
+        guides = json.loads(seo.MODEL_GUIDES.read_text())
+        self.assertEqual(len(guides), 10)
+        self.assertTrue(set(guides).isdisjoint(json.loads((ROOT/'src/texts/fasety.json').read_text())))
+        for slug, guide in guides.items():
+            name, base, *_ = next(m for m in parametry.MODELS if seo.slugify(m[0]) == slug)
+            self.assertIn(('model', name), parametry.models(name.lower(), {base}))
+            self.assertNotIn(('model', name), parametry.models(name.lower(), {'sportovni-obleceni'}))
+            self.assertTrue(json.loads(guide['faq_json'])[0]['a'])
+            self.assertIn('https://', guide['guide_html'])
+        for title, wrong in [('salomon speedcross 60','Salomon Speedcross 6'),
+                             ('asics gel nimbus 28','Asics Gel-Nimbus 27'),
+                             ('tenisky shox tl','Nike Shox TL'),
+                             ('new balance 530 sleva 1000','New Balance 1000')]:
+            self.assertNotIn(('model', wrong), parametry.models(title, {'sportovni-obuv'}))
+
+    def test_new_model_landing(self):
+        import fasety
+        self.db.execute("DELETE FROM facet_pages")
+        self.db.execute("DELETE FROM product_params WHERE key='model'")
+        self.db.execute("INSERT INTO product_params SELECT id,'model','Nike Shox' FROM products WHERE id BETWEEN 65 AND 72")
+        self.db.execute("INSERT INTO product_params SELECT id,'model','Nike Shox TL' FROM products WHERE id BETWEEN 65 AND 70")
+        with patch.object(fasety, 'MIN_RESULT', 2), patch.object(fasety,'load_kw',return_value=({'nike shox tl':350,'nike shox':1000}, {})):
+            fasety.generate(self.db)
+        seo.prepare(self.db,24,100)
+        self.assertEqual({m['slug']:m['total'] for m in self.get('models')}, {'nike-shox':8,'nike-shox-tl':6})
+        self.db.execute("UPDATE products SET name='Nike Shox TL Black' WHERE id BETWEEN 65 AND 70")
+        seo.prepare(self.db,24,100)
+        self.assertNotIn('nike-shox-tl', {m['slug'] for m in self.get('models')})
+
     def test_xml(self):
         url = '<url><loc>https://sporteka.cz/tenisky/</loc></url>'
         def validate(s):

@@ -183,7 +183,9 @@ def generate(db, show=0):
     if not idx:
         raise SystemExit('fasety: no keyword file — refusing to rebuild the landings from nothing')
     # landings that already have a hand-written text keep their slug and H1 (the text was written for them, the page is indexed)
-    hand = set(json.load(open(HAND_TEXTS))) if HAND_TEXTS.exists() else set()
+    hand = set(json.loads(HAND_TEXTS.read_text())) if HAND_TEXTS.exists() else set()
+    from seo_catalog import MODEL_GUIDES
+    hand.update(json.loads(MODEL_GUIDES.read_text()))
     prev = {(r[1], r[2]): (r[0], r[3]) for r in db.execute('SELECT slug, base_slug, qs, h1 FROM facet_pages') if r[0] in hand}
     prev_rows = {r[1]: r for r in db.execute('SELECT * FROM facet_pages') if r[1] in hand}
     taken = {r[0] for r in db.execute('SELECT slug FROM slugs')} | {r[0] for r in db.execute('SELECT slug FROM categories')} | {r[0] for r in db.execute('SELECT slug FROM brands')}
@@ -269,7 +271,7 @@ def generate(db, show=0):
     # base category, qs, volume). Some of them the demand matching above never finds (brand × parent category: "Alpine Pro
     # bunda" in sportovni-bundy) — such a text still gets its page when the base category has enough products for the filter.
     cand_file = Path(__file__).resolve().parent.parent / 'src/data/kw/fasety-kandidati.json'
-    cands = json.load(open(cand_file)) if cand_file.exists() else []
+    cands = json.loads(cand_file.read_text()) if cand_file.exists() else []
     cat_by_slug = {r[1]: r for r in db.execute('SELECT id, slug, name FROM categories')}
     gender = {gs: gl for gl, gs, _, _ in GENDERS}
     for x in cands:
