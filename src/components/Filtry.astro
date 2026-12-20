@@ -14,9 +14,12 @@ interface Props {
 	cats?: Map<number, Cat> | undefined;
 	/** `key=value` → facet landing slug (views.ts): such a value is a crawlable link to its landing, not a checkbox */
 	landings?: Record<string, string> | undefined;
+	lockedFilters?: string[] | undefined;
 }
-const { action, f, fc, brands, links, cats, landings = {} } = Astro.props;
+const { action, f, fc, brands, links, cats, landings = {}, lockedFilters } = Astro.props;
 const n = fc?.n ?? 0;
+const scoped = lockedFilters !== undefined;
+const locked = new Set(lockedFilters);
 type Opt = { v: string; label: string; c: number; on: boolean; to?: string | undefined };
 const brandOpts: Opt[] = (fc?.b ?? []).flatMap(([id, c]): Opt[] => {
 	const b = brands.byId.get(id);
@@ -25,6 +28,7 @@ const brandOpts: Opt[] = (fc?.b ?? []).flatMap(([id, c]): Opt[] => {
 const shopOpts: Opt[] = (fc?.s ?? []).map(([d, c]) => ({ v: d, label: shopName(d), c, on: f.obchod.includes(d) }));
 const catOpts: Opt[] = cats ? (fc?.c ?? []).map(([id, c]) => cats.get(id) ? { v: cats.get(id)!.slug, label: decode(cats.get(id)!.name), c, on: f.kat === cats.get(id)!.slug } : null).filter((x): x is Opt => !!x) : [];
 const params = PARAM_ORDER.map((k) => {
+	if (locked.has('p_' + k)) return null;
 	const vals = fc?.p[k] ?? [];
 	const total = vals.reduce((a, [, c]) => a + c, 0);
 	if (!vals.length || total < Math.max(15, n * 0.12)) return null;
@@ -58,34 +62,34 @@ const SHOW = 7;
 		<details class="fg" open>
 			<summary>Kategorie<Ik id="dolu" /></summary>
 			<ul class="fo">
-				{catOpts.slice(0, 12).map((o) => <li><label><input type="radio" name="kat" value={o.v} checked={o.on} /><span>{o.label}</span><small>{cislo(o.c)}</small></label></li>)}
+				{catOpts.slice(0, 12).map((o) => <li><label><input type="radio" name="kat" value={o.v} checked={o.on} /><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</label></li>)}
 			</ul>
 		</details>
 	)}
 	<details class="fg" open>
 		<summary>Cena<Ik id="dolu" /></summary>
 		<div class="fc">
-			<label class="vh" for="f-min">Cena od</label><input id="f-min" type="number" inputmode="numeric" min="0" name="min_price" value={f.min ?? ''} placeholder={fc?.lo ? `od ${cislo(fc.lo)}` : 'od'} />
+			<label class="vh" for="f-min">Cena od</label><input id="f-min" type="number" inputmode="numeric" min="0" name="min_price" value={f.min ?? ''} placeholder={!scoped && fc?.lo ? `od ${cislo(fc.lo)}` : 'od'} />
 			<span>–</span>
-			<label class="vh" for="f-max">Cena do</label><input id="f-max" type="number" inputmode="numeric" min="0" name="max_price" value={f.max ?? ''} placeholder={fc?.hi ? `do ${cislo(fc.hi)}` : 'do'} />
+			<label class="vh" for="f-max">Cena do</label><input id="f-max" type="number" inputmode="numeric" min="0" name="max_price" value={f.max ?? ''} placeholder={!scoped && fc?.hi ? `do ${cislo(fc.hi)}` : 'do'} />
 		</div>
 	</details>
-	<details class="fg" open>
+	{(!locked.has('skladem') || (!locked.has('sleva') && (fc?.d ?? 0) > 0)) && <details class="fg" open>
 		<summary>Dostupnost a slevy<Ik id="dolu" /></summary>
 		<ul class="fo">
-			<li><label><input type="checkbox" name="skladem" value="1" checked={f.skladem} /><span>Jen skladem</span>{fc && <small>{cislo(fc.st)}</small>}</label></li>
-			{(fc?.d ?? 0) > 0 && <li><label><input type="checkbox" name="sleva" value="1" checked={f.sleva} /><span>Ve slevě</span><small>{cislo(fc!.d)}</small></label></li>}
+			{!locked.has('skladem') && <li><label><input type="checkbox" name="skladem" value="1" checked={f.skladem} /><span>Jen skladem</span>{!scoped && fc && <small>{cislo(fc.st)}</small>}</label></li>}
+			{!locked.has('sleva') && (fc?.d ?? 0) > 0 && <li><label><input type="checkbox" name="sleva" value="1" checked={f.sleva} /><span>Ve slevě</span>{!scoped && <small>{cislo(fc!.d)}</small>}</label></li>}
 		</ul>
-	</details>
-	{brandOpts.length > 1 && (
+	</details>}
+	{!locked.has('znacka') && brandOpts.length > 1 && (
 		<details class="fg" open>
 			<summary>Značka<Ik id="dolu" /></summary>
 			<ul class="fo">
-				{brandOpts.filter((o, i) => i < SHOW || o.on || o.to).map((o) => <li>{o.to && !o.on ? <a class="fo__l" href={`/${o.to}/`}><i aria-hidden="true"></i><span>{o.label}</span><small>{cislo(o.c)}</small></a> : <label><input type="checkbox" name="znacka" value={o.v} checked={o.on} /><span>{o.label}</span><small>{cislo(o.c)}</small></label>}</li>)}
+				{brandOpts.filter((o, i) => i < SHOW || o.on || o.to).map((o) => <li>{o.to && !o.on ? <a class="fo__l" href={`/${o.to}/`}><i aria-hidden="true"></i><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</a> : <label><input type="checkbox" name="znacka" value={o.v} checked={o.on} /><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</label>}</li>)}
 			</ul>
 			{brandOpts.filter((o, i) => i >= SHOW && !o.on && !o.to).length > 0 && (
 				<details class="fo__vic"><summary>Další značky ({brandOpts.filter((o, i) => i >= SHOW && !o.on && !o.to).length})</summary>
-					<ul class="fo">{brandOpts.filter((o, i) => i >= SHOW && !o.on && !o.to).map((o) => <li><label><input type="checkbox" name="znacka" value={o.v} /><span>{o.label}</span><small>{cislo(o.c)}</small></label></li>)}</ul>
+					<ul class="fo">{brandOpts.filter((o, i) => i >= SHOW && !o.on && !o.to).map((o) => <li><label><input type="checkbox" name="znacka" value={o.v} /><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</label></li>)}</ul>
 				</details>
 			)}
 		</details>
@@ -93,13 +97,13 @@ const SHOW = 7;
 	{params.map((g, gi) => (
 		<details class="fg" open={gi < 2 || g.opts.some((o) => o.on)}>
 			<summary>{g.label}<Ik id="dolu" /></summary>
-			<ul class={g.k === 'velikost' ? 'fo fo--vel' : 'fo'}>{g.opts.map((o) => <li>{o.to && !o.on ? <a class="fo__l" href={`/${o.to}/`}><i aria-hidden="true"></i><span>{o.label}</span><small>{cislo(o.c)}</small></a> : <label><input type="checkbox" name={`p_${g.k}`} value={o.v} checked={o.on} /><span>{o.label}</span><small>{cislo(o.c)}</small></label>}</li>)}</ul>
+			<ul class={g.k === 'velikost' ? 'fo fo--vel' : 'fo'}>{g.opts.map((o) => <li>{o.to && !o.on ? <a class="fo__l" href={`/${o.to}/`}><i aria-hidden="true"></i><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</a> : <label><input type="checkbox" name={`p_${g.k}`} value={o.v} checked={o.on} /><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</label>}</li>)}</ul>
 		</details>
 	))}
-	{shopOpts.length > 1 && (
+	{!locked.has('obchod') && shopOpts.length > 1 && (
 		<details class="fg" open={f.obchod.length > 0}>
 			<summary>Obchod<Ik id="dolu" /></summary>
-			<ul class="fo">{shopOpts.map((o) => <li><label><input type="checkbox" name="obchod" value={o.v} checked={o.on} /><span>{o.label}</span><small>{cislo(o.c)}</small></label></li>)}</ul>
+			<ul class="fo">{shopOpts.map((o) => <li><label><input type="checkbox" name="obchod" value={o.v} checked={o.on} /><span>{o.label}</span>{!scoped && <small>{cislo(o.c)}</small>}</label></li>)}</ul>
 		</details>
 	)}
 	<div class="fl__ok"><button class="btn btn--b" type="submit">Zobrazit výsledky</button></div>

@@ -46,7 +46,8 @@ function toggle(slug: string) {
   void render();
 }
 
-// The static site updates in shards. Older pages have the price in their buy link and no shipping field.
+// Static shards update independently. Older detail pages may show a combined size list
+// without stock or price provenance, so do not import those sizes into comparisons.
 function earlierDetail(root: DocumentFragment, slug: string): DOMStringMap | null {
   const info = root.querySelector('.pi');
   const amount = info?.querySelector<HTMLElement>('.pb__cta [data-price]')?.dataset.price;
@@ -60,7 +61,6 @@ function earlierDetail(root: DocumentFragment, slug: string): DOMStringMap | nul
     compare: slug, title, amount, params: JSON.stringify(Object.fromEntries(specs)),
     availability: stock === 'skladem' ? '1' : stock === 'není skladem' ? '-1' : '0',
     shops: shop.startsWith('Prodává') ? '1' : shop.match(/\d+/)?.[0],
-    sizes: [...info.querySelectorAll('.pb__vel li')].map((el) => el.textContent).join(', '),
   };
 }
 
@@ -81,8 +81,9 @@ async function details(slug: string) {
       ['Doprava', delivery === null ? 'Neuvedena' : cena(delivery)],
       ['Cena s dopravou', delivery === null ? 'Nelze určit' : cena(price + delivery)],
       ['Počet obchodů', data.shops ?? 'Neuvedeno'],
-      ['Dostupnost', data.availability === '1' ? 'Skladem' : data.availability === '-1' ? 'Vyprodáno' : 'Ověřte v obchodě'],
-      ['Velikosti', data.sizes || 'Neuvedeno'],
+      ['Dostupnost nejlevnější nabídky', data.availability === '1' ? 'Skladem' : data.availability === '-1' ? 'Vyprodáno' : 'Ověřte v obchodě'],
+      ['Velikost u nejlevnější nabídky', data.priceSize || 'Neuvedena'],
+      ['Velikosti v nabídkách označených skladem', data.stockSizes || 'Neuvedeny'],
       ...Object.entries(specs),
     ]);
     return { name: data.title, values, price };

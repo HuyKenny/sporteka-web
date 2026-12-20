@@ -14,6 +14,7 @@ import { cena, cislo, datum, decode, esc, texturize } from '../../lib/format';
 import { fluid, picture } from '../../lib/img';
 import { PARAM_LABEL, PARAM_ORDER, paramText } from '../../lib/params';
 import { shopLogo, shopName } from '../../lib/shops';
+import { sizeAtListedPrice, sizesInStockOffers } from '../../lib/offer-sizes';
 
 interface Props { v: NonNullable<Awaited<ReturnType<typeof productView>>> }
 const { v } = Astro.props;
@@ -31,9 +32,8 @@ const photos = [v.img, ...v.gallery].filter((u) => !!u && !!picture(u, 160)).sli
 const main = fluid(photos[0]);
 const specs = PARAM_ORDER.filter((k) => k !== 'velikost' && v.params[k]?.length).map((k) => [PARAM_LABEL[k], paramText(k, v.params[k]!)] as const);
 const disc = best && best.price_old > best.price ? Math.round((1 - best.price / best.price_old) * 100) : 0;
-// sizes in stock: union over the shops (each offer keeps its own list for the table)
-const sizesOf = (o: { sizes?: string }) => { try { return o.sizes ? JSON.parse(o.sizes) as string[] : []; } catch { return []; } };
-const allSizes = [...new Set(v.offers.filter((o) => o.stock !== -1).flatMap(sizesOf))];
+const stockSizes = sizesInStockOffers(v.offers);
+const sizeAtBestPrice = sizeAtListedPrice(best);
 const variants = v.connections?.variants ?? [];
 const alternatives = v.connections?.alternatives ?? [];
 const series = v.connections?.models ?? [];
@@ -68,21 +68,21 @@ const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m),
 								<span class="pb__shop">{shops > 1 ? `Porovnáváme ${cislo(shops)} ${shops < 5 ? 'obchody' : 'obchodů'}` : <>Prodává {bestLogo ? <img class="pb__lg" src={bestLogo.src} alt={shopName(best.domain)} width={bestLogo.w} height={bestLogo.h} decoding="async" /> : shopName(best.domain)}</>}</span>
 								<span><span class={best.stock === -1 ? 'dot dot--no' : 'dot'}></span> {best.stock === 1 ? 'skladem' : best.stock === -1 ? 'není skladem' : 'dostupnost ověřte v obchodě'}</span>
 							</p>
-							{allSizes.length > 0 && (
+							{stockSizes.length > 0 && (
 								<>
-									<p class="pb__vel-t">Velikosti skladem{shops > 1 ? ' (všechny obchody)' : ''}:</p>
-									<ul class="pb__vel">{allSizes.slice(0, 24).map((x) => <li>{x}</li>)}{allSizes.length > 24 && <li>+{allSizes.length - 24}</li>}</ul>
+									<p class="pb__vel-t">Velikosti v nabídkách označených skladem:</p>
+									<ul class="pb__vel">{stockSizes.slice(0, 24).map((x) => <li>{x}</li>)}{stockSizes.length > 24 && <li>+{stockSizes.length - 24}</li>}</ul>
 								</>
 							)}
 							<div class="pb__cta">
 								<a class="btn btn--l" href={bestHref('hlavni')} target="_blank" rel="nofollow sponsored" data-partner={best.domain} data-price={Math.round(best.price)}>Koupit za {cena(best.price)} v obchodě {shopName(best.domain)}<Ik id="ven" size={18} /></a>
 								{v.stats.n > 1 && <a class="btn btn--g" href="#ceny">Porovnat všech {cislo(v.stats.n)} nabídek</a>}
 							</div>
-							<button type="button" class="do-srovnani" hidden data-compare={v.p.slug} data-params={JSON.stringify(Object.fromEntries(specs))} data-title={title} data-amount={best.price} data-shops={shops} data-availability={best.stock} data-sizes={allSizes.join(', ')} data-shipping={best.delivery_price ?? ''}>Přidat do porovnání</button>
+							<button type="button" class="do-srovnani" hidden data-compare={v.p.slug} data-params={JSON.stringify(Object.fromEntries(specs))} data-title={title} data-amount={best.price} data-shops={shops} data-availability={best.stock} data-stock-sizes={stockSizes.join(', ')} data-price-size={sizeAtBestPrice} data-shipping={best.delivery_price ?? ''}>Přidat do porovnání</button>
 							{variants.length > 0 && <a class="lnk varianty-odkaz" href="#varianty">Další varianty ({variants.length})</a>}
 							<ul class="pb__d">
 								<li><Ik id="obnova" />Cena ověřena {datum(updated)}, aktualizujeme každý týden</li>
-								<li><Ik id="balik" />Velikost a cenu si před nákupem ověřte v obchodě</li>
+								<li><Ik id="balik" />Nejnižší cena nemusí platit pro všechny velikosti. Cenu a dostupnost ověřte v obchodě</li>
 								<li><Ik id="stit" />Nakupujete přímo u obchodu, cena je stejná</li>
 							</ul>
 						</>
