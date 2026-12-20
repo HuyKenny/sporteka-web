@@ -3,7 +3,7 @@
 //   blog cat  "{term} | Sporteka"                            post/page "{title} | Sporteka"
 // Posts, pages and categories keep the exact texts of the live site (snapshot in seo_title/seo_desc); brands use the
 // mu-plugin template (views.ts brandSeo). Paged listings get " — strana N" before the site name (mu-plugin).
-import { decode, stripTags } from './format';
+import { cena, decode, NBSP, stripTags } from './format';
 
 const SEP = '|';
 const SITE = 'Sporteka';
@@ -49,7 +49,7 @@ export function productTitle(name: string, custom = '', price = 0): string {
   if (custom) return rmVars(custom, { title: decode(name) });
   const n = decode(name);
   // the price first (Heureka/Zboží show "X od 2 299 Kč"); plain spaces — a title is not typeset
-  const od = price > 0 ? ` od ${Math.round(price).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} Kč` : '';
+  const od = price > 0 ? ` od ${cena(price).replaceAll(NBSP, ' ')}` : '';
   const tpls = od ? [`%title%${od} %sep% %sitename%`, `%title%${od}`] : [];
   for (const tpl of [...tpls, '%title% – srovnání cen %sep% %sitename%', '%title% %sep% %sitename%']) {
     const t = rmVars(tpl, { title: n });

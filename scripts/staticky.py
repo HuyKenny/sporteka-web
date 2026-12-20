@@ -72,9 +72,6 @@ def cred(name, file='.sporteka-credentials.env'):
         pass
     return ''
 GSC_SITE = 'sc-domain:sporteka.cz'
-# 16. 11. (Kenny, after the November 2026 core update dropped 5 295 → 109 pages with impressions): no grace any more —
-# a product sold by one shop only and without an impression in 90 days is noindex from the start (thin feed copy)
-GRACE_DAYS = 0
 STUB_DAYS = 180       # a retired product without a 301 slot keeps a "no longer sold" stub this long
 RULES_PER_SHARD = 1800  # Cloudflare: 2 000 static _redirects rules per Worker version
 STATE = APP / 'data' / 'static-state.db'
@@ -126,6 +123,7 @@ def state():
       CREATE TABLE IF NOT EXISTS shards (prefix TEXT PRIMARY KEY, shard TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS gsc (path TEXT PRIMARY KEY, impressions INTEGER NOT NULL, clicks INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS discovery (slug TEXT PRIMARY KEY, since TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS retired (path TEXT PRIMARY KEY, since TEXT NOT NULL);
     """)
     if 'src' not in [r[1] for r in db.execute('PRAGMA table_info(files)')]:
@@ -199,9 +197,7 @@ def gsc_load(db, file):
 
 
 def prepare(db):
-    """LIVE → the render copy, then the lifecycle rules (Kenny 8. 11.: new products in, products nobody sells or nobody
-    finds out): a product older than GRACE_DAYS with one shop and no impression in 90 days becomes noindex (out of the
-    sitemap, page stays for visitors); retired products (no offer, katalog.py → redirects table) are tracked with a date."""
+    """Apply lifecycle rules to the render copy, retaining search traffic and a bounded discovery cohort."""
     if subprocess.run(['pgrep', '-f', 'port 879[9]'], capture_output=True).returncode == 0:
         raise SystemExit('stop the local SSR (wrangler dev) first: it holds the render copy')
     tmp = CATALOG.with_suffix('.tmp')
@@ -216,10 +212,12 @@ def prepare(db):
     gsc_end = (c.execute("SELECT value FROM st.meta WHERE key = 'gsc_end'").fetchone() or [''])[0]
     have_gsc = c.execute('SELECT COUNT(*) FROM st.gsc').fetchone()[0] > 0 and \
         gsc_end >= time.strftime('%Y-%m-%d', time.gmtime(time.time() - 21 * 86400))
-    hidden = 0
+    before = c.execute("SELECT COUNT(*) FROM products WHERE status='publish' AND noindex=0").fetchone()[0]
+    search_paths = set()
     if have_gsc:
-        hidden = c.execute(f"""UPDATE products SET noindex = 1 WHERE status = 'publish' AND noindex = 0 AND shop_count < 2
-            AND created_at < date('now', '-{GRACE_DAYS} days') AND '/' || slug || '/' NOT IN (SELECT path FROM st.gsc)""").rowcount
+        search_paths = {p for p, in c.execute("SELECT path FROM st.gsc WHERE impressions>0 OR clicks>0")}
+        c.execute("""UPDATE products SET noindex = 1 WHERE status='publish' AND noindex=0 AND shop_count<2
+            AND '/' || slug || '/' NOT IN (SELECT path FROM st.gsc WHERE impressions>0 OR clicks>0)""")
         # brands: indexable with a hand-written text (src/texts/znacky.json) or with impressions; the rest is a thin product list
         texts = list(json.loads((APP / 'src/texts/znacky.json').read_text()))
         c.execute('CREATE TEMP TABLE bt(slug TEXT PRIMARY KEY)')
@@ -227,13 +225,24 @@ def prepare(db):
         hidden_brands = c.execute("""UPDATE brands SET noindex = 1 WHERE noindex = 0 AND slug NOT IN (SELECT slug FROM bt)
             AND '/znacka/' || slug || '/' NOT IN (SELECT path FROM st.gsc)""").rowcount
         print(f'{hidden_brands} brands without a text and without impressions → noindex')
-    seo.prepare(c, PER_PAGE, MAX_PAGES)
+    previous = dict(c.execute('SELECT slug,since FROM st.discovery')) if have_gsc else None
+    if previous is None:
+        # A delayed analytics export must not reset ongoing trials or revoke the previous selection.
+        search_paths.update('/' + s + '/' for s, in c.execute('SELECT slug FROM st.discovery'))
+        search_paths.update(p for p, in c.execute('SELECT path FROM st.gsc WHERE impressions>0 OR clicks>0'))
+    selected = seo.prepare(c, PER_PAGE, MAX_PAGES, search_paths, previous)
+    if previous is not None:
+        c.execute('DELETE FROM st.discovery')
+        c.executemany('INSERT INTO st.discovery VALUES (?,?)', selected.items())
+        print(f'Discovery: {len(selected)} products, {len(previous.keys() & selected.keys())} retained')
     today = time.strftime('%Y-%m-%d')
     c.execute('INSERT OR IGNORE INTO st.retired SELECT from_path, ? FROM redirects', (today,))
     c.execute('DELETE FROM st.retired WHERE path NOT IN (SELECT from_path FROM redirects)')
     c.commit()
-    print(f'render copy ready; {hidden} products hidden (noindex) by the lifecycle rule'
-          + ('' if have_gsc else ' — no fresh GSC data (≤ 21 days), rule skipped'))
+    after = c.execute("SELECT COUNT(*) FROM products WHERE status='publish' AND noindex=0").fetchone()[0]
+    print(f'render copy ready; products without noindex: {before} → {after}'
+          + ('' if have_gsc else ' (no fresh GSC data, suppression skipped)'))
+    c.close()
 
 
 def redirect_plan(m):
@@ -1097,7 +1106,9 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             raise SystemExit('local SSR did not start (tmp-static/wrangler.log)')
         check_sitemaps()
         editorial = set(seo.PICKS) if texts else None
-        rollout = texts and not only and not db.execute("SELECT 1 FROM meta WHERE key='catalogue_groups_v1'").fetchone()
+        groups = texts and not only and not db.execute("SELECT 1 FROM meta WHERE key='catalogue_groups_v1'").fetchone()
+        visibility = texts and not only and not db.execute("SELECT 1 FROM meta WHERE key='search_visibility_v2'").fetchone()
+        rollout = groups or visibility
         if skip_data:
             # Partial builds also render the index. Keep its child files and new utility routes in sync.
             m = shard_map(db)
@@ -1105,10 +1116,14 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
                 maps = set(product_maps(catalog))
                 if rollout or daily:
                     sync_listings(db, catalog, m)
-                if rollout:
+                if groups:
                     ids = set(json.loads(catalog.execute("SELECT value FROM site_cache WHERE key='seo:refresh'").fetchone()[0]))
                     editorial.update('/' + slug + '/' for pid, slug in catalog.execute("SELECT id,slug FROM products") if pid in ids)
                     print(f'First grouped catalogue: all listing pages and {len(editorial)} selected URLs', flush=True)
+                if visibility:
+                    for part, in catalog.execute("SELECT value FROM site_cache WHERE key GLOB 'seo:map:*'"):
+                        editorial.update('/' + slug + '/' for slug, day in json.loads(part))
+                    print(f'Search visibility: all listings and {len(editorial)} selected URLs', flush=True)
             old_maps = {p for p, in db.execute("SELECT path FROM files WHERE kind='sitemap'")}
             db.executemany("DELETE FROM files WHERE path=?", [(p,) for p in old_maps - maps])
             db.executemany("INSERT OR IGNORE INTO files(path,kind,shard) VALUES (?,?,?)",
@@ -1162,6 +1177,7 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
         raise SystemExit(f'shards not deployed: {FAILED}')
     if not only and not daily and (not DEADLINE or time.time() < DEADLINE):
         db.execute("INSERT OR REPLACE INTO meta VALUES ('catalogue_groups_v1','1')")
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('search_visibility_v2','1')")
         db.commit()
 
 

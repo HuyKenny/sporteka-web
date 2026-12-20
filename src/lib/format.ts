@@ -5,6 +5,11 @@ export function cislo(n: number | string | null | undefined): string {
   return Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
 }
 export function cena(n: number | string | null | undefined): string {
+  const price = Number(n);
+  if (Number.isFinite(price) && price > 0 && !Number.isInteger(price)) {
+    const [whole, fraction] = price.toFixed(2).split('.');
+    return cislo(whole) + (fraction === '00' ? '' : ',' + fraction) + NBSP + 'Kč';
+  }
   return cislo(n) + NBSP + 'Kč';
 }
 /** 1 produkt, 2–4 produkty, 5+ produktů (erk_produktu) */

@@ -4,11 +4,14 @@ import re
 import statistics
 import unicodedata
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 PICKS = frozenset((APP / 'src/texts/vyber-produktu.txt').read_text().splitlines())
+FEATURED = tuple((APP / 'src/texts/tipy-na-vybaveni.txt').read_text().splitlines())
+DISCOVERY_LIMIT = 12  # Up to half of page one per primary category.
+DISCOVERY_DAYS = 90
 TOOLS = ('sportovni-kalkulacky', 'porovnani', 'cenovy-prehled')
 MODEL_GUIDES = APP / 'src/texts/modelove-rady.json'
 BATCH = 5000
@@ -58,7 +61,7 @@ def sitemap_parts(db):
 
     for slug, updated, price_day, offer_day, picked in db.execute("""
         SELECT p.slug, p.updated_at, p.last_offer_at,
-           (SELECT max(o.updated_at) FROM offers o WHERE o.product_id=p.id AND o.active=1 AND o.price>0),
+           (SELECT max(o.updated_at) FROM offers o WHERE o.product_id=p.id AND o.active=1 AND o.price>0 AND o.stock<>-1),
            pick.path IS NOT NULL
         FROM products p JOIN slugs s ON s.slug=p.slug AND s.kind='product' AND s.ref_id=p.id
         LEFT JOIN picks pick ON pick.path='/'||p.slug||'/'
@@ -102,16 +105,101 @@ def diversify(ids, rows):
             ranked.append((rows[i][2][:3], turns[band], pos, i))
             turns[band] += 1
         for turn, (_, _, _, i) in enumerate(sorted(ranked)):
-            order.append((turn, rows[i][2], i))
+            # Give visible products the first turns without burying entire single-shop brands.
+            order.append((turn + (8 if rows[i][2][1] else 0), rows[i][2], i))
     return [i for _, _, i in sorted(order)]
 
 
-def prepare(db, per_page, max_pages):
+def discover(db, rows, groups, previous):
+    """Reserve time for distinct useful single-shop pages, even with zero impressions.
+    Never displace a visible colour of the same model. Keep a slot for 90 days while
+    the product qualifies and afterwards let it compete on its merits again."""
+    visible = {groups.get(i, i) for i in rows if not rows[i][2][1]}
+    candidates = defaultdict(dict)
+    today = date.today()
+    cutoff = (today - timedelta(days=DISCOVERY_DAYS)).isoformat()
+    for pid, slug, cat, specs, sizes, history in db.execute("""
+        SELECT p.id,p.slug,p.primary_cat,
+          (SELECT count(DISTINCT key) FROM product_params WHERE product_id=p.id
+           AND key NOT IN ('barva','velikost','pro') AND trim(value)<>''),
+          (SELECT count(*) FROM product_params WHERE product_id=p.id AND key='velikost' AND trim(value)<>''),
+          EXISTS (SELECT 1 FROM price_history WHERE product_id=p.id AND min_price>0
+                  AND day>=date('now','-90 days') AND abs(min_price-p.min_price)>0.5)
+        FROM products p JOIN categories c ON c.id=p.primary_cat
+        JOIN slugs s ON s.slug=p.slug AND s.kind='product' AND s.ref_id=p.id
+        JOIN offers o ON o.id=p.best_offer_id AND o.product_id=p.id
+        WHERE p.status='publish' AND p.noindex=1 AND p.shop_count=1 AND p.offer_count>0
+          AND p.in_stock=1 AND p.min_price>0 AND p.image LIKE 'http%://_%'
+          AND c.noindex=0 AND c.seo_robots NOT LIKE '%noindex%' AND c.slug NOT IN ('ostatni','nezarazene','uncategorized')
+          AND o.active=1 AND o.price=p.min_price AND o.stock=1 AND o.target_url LIKE 'https://_%'
+          AND trim(o.domain)<>'' AND trim(p.name)<>''
+          AND EXISTS (SELECT 1 FROM cat_products cp WHERE cp.cat_id=p.primary_cat
+                      AND cp.created_at=p.created_at AND cp.product_id=p.id)"""):
+        model = groups.get(pid, pid)
+        if model in visible:
+            continue
+        evidence = min(3, specs) + (sizes >= 2) + history + (pid in groups)
+        if evidence < 2:
+            continue
+        since = previous.get(slug, '')
+        keep = cutoff < since <= today.isoformat()
+        rank = (not keep, -evidence, -min(sizes, 5), pid)
+        if model not in candidates[cat] or rank < candidates[cat][model][0]:
+            candidates[cat][model] = (rank, pid, slug, since or today.isoformat())
+    selected = {}
+    for group in candidates.values():
+        for _, pid, slug, since in sorted(group.values())[:DISCOVERY_LIMIT]:
+            selected[slug] = since
+            brand, price, rank, disc = rows[pid]
+            rows[pid] = brand, price, (rank[0], 0, *rank[2:]), disc
+    db.executemany("UPDATE products SET noindex=0 WHERE slug=?", [(s,) for s in selected])
+    return selected
+
+
+def product_links(db, groups, detail):
+    """Use the actual public, in-stock offer for both homepage cards and nearby prices."""
+    pools, by_slug = defaultdict(dict), {}
+    for pid, slug, name, cat, sex, price in db.execute("""
+        SELECT p.id,p.slug,p.name,p.primary_cat,
+          (SELECT value FROM product_params WHERE product_id=p.id AND key='pro' ORDER BY value LIMIT 1),
+          p.min_price
+        FROM products p JOIN slugs s ON s.slug=p.slug AND s.ref_id=p.id AND s.kind='product'
+        JOIN offers o ON o.id=p.best_offer_id AND o.product_id=p.id
+        WHERE p.status='publish' AND p.noindex=0 AND p.offer_count>0 AND p.min_price>0
+          AND p.primary_cat>0 AND o.stock=1 AND o.active=1 AND o.price=p.min_price
+          AND o.target_url LIKE 'https://_%' ORDER BY p.min_price,p.id"""):
+        by_slug['/' + slug + '/'] = (pid, cat)
+        pools[cat, sex].setdefault(groups.get(pid, pid), (price, pid, slug, name))
+    home, cats = [], set()
+    for path in FEATURED:
+        if path in by_slug:
+            pid, cat = by_slug[path]
+            if cat not in cats:
+                home.append(pid)
+                cats.add(cat)
+            if len(home) == 6:
+                break
+    put(db, 'seo:home', home)
+    # One row per model, one link in each direction. Keep it linear even with thousands of identical prices.
+    for members in pools.values():
+        ordered = list(members.values())
+        for pos, (price, pid, _, _) in enumerate(ordered):
+            neighbors = ordered[max(0, pos-1):pos] + ordered[pos+1:pos+2]
+            links = [(slug, name, other) for other, _, slug, name in neighbors if abs(price-other) <= price * .30]
+            if links:
+                detail[pid]['alternatives'] = links
+
+
+def prepare(db, per_page, max_pages, search_paths=(), previous=None):
     db.execute("DELETE FROM site_cache WHERE key GLOB 'seo:*'")
     db.execute('DROP TABLE IF EXISTS temp.picks')
     db.execute('CREATE TEMP TABLE picks(path TEXT PRIMARY KEY)')
     db.executemany('INSERT INTO picks VALUES (?)', [(p,) for p in sorted(PICKS)])
-    db.execute("""UPDATE products SET noindex=0 WHERE slug IN (SELECT trim(path,'/') FROM picks)
+    db.execute('DROP TABLE IF EXISTS temp.protected')
+    db.execute('CREATE TEMP TABLE protected(slug TEXT PRIMARY KEY)')
+    db.executemany('INSERT OR IGNORE INTO protected VALUES (?)',
+                   [(p[1:-1],) for p in PICKS.union(search_paths) if re.fullmatch(r'/[^/]+/', p)])
+    db.execute("""UPDATE products SET noindex=0 WHERE slug IN (SELECT slug FROM protected)
         AND status='publish' AND offer_count>0 AND min_price>0
         AND EXISTS (SELECT 1 FROM offers o WHERE o.product_id=products.id AND active=1 AND price>0 AND stock<>-1)
         AND EXISTS (SELECT 1 FROM slugs s WHERE s.slug=products.slug AND s.kind='product' AND s.ref_id=products.id)""")
@@ -124,7 +212,6 @@ def prepare(db, per_page, max_pages):
     if shadowed:
         db.executemany("DELETE FROM facet_pages WHERE slug=?", [(s,) for s in shadowed])
         print(f'Skipped {len(shadowed)} shadowed facets: {sorted(shadowed)[:10]}')
-    sitemap_parts(db)
     # A missing filter must never silently become an unfiltered copy of the parent.
     hand = {s for s, t in json.loads((APP / 'src/texts/fasety.json').read_text()).items() if t.get('guide_html')}
     extra = {s for s, t in json.loads(MODEL_GUIDES.read_text()).items() if t.get('guide_html')}
@@ -155,6 +242,18 @@ def prepare(db, per_page, max_pages):
             groups[i] = ids[0]
             detail[i]['variants'] = [(*labels[j], rows[j][1]) for j in ids if j != i]
     del families
+    selected = discover(db, rows, groups, previous) if previous is not None else {}
+    # A model deep in a large listing must still have a direct link from page one.
+    # The category template suppresses any links already present in the visible grid.
+    if selected:
+        for pid, cat, slug, name in db.execute(
+            "SELECT id,primary_cat,slug,name FROM products WHERE slug IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(selected)),)
+        ):
+            picked[pid] = cat
+            labels[pid] = (slug, name)
+    sitemap_parts(db)
+    product_links(db, groups, detail)
     sizes, overview, models, linked_variants = {}, [], [], set()
     def save(path, ids, direct=None):
         # The representative's price is its own. Variant links stay on its detail, without a shared canonical.
@@ -229,6 +328,7 @@ def prepare(db, per_page, max_pages):
     put(db, 'seo:overview', sorted(overview, key=lambda x: -x['total']))
     put(db, 'seo:models', sorted(models, key=lambda x: -x['count']))
     print(f'SEO: {len(sizes)} listings, {len(groups)} grouped variants, {len(models)} model pages')
+    return selected
 
 
 def validate_xml(path, body):

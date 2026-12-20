@@ -90,6 +90,13 @@ const graph = [
 			</ul>
 		</section>
 
+		{v.featured.length > 0 && (
+			<section class="sek" aria-labelledby="h-tipy">
+				<div class="sek__h"><h2 id="h-tipy"><Sp id="batoh" size={36} />Tipy na vybavení</h2><a href="/cenovy-prehled/">Ceny podle kategorií</a></div>
+				<ul class="g g--6 sc">{v.featured.map((p) => <Karta p={p} />)}</ul>
+			</section>
+		)}
+
 		{articles.length > 0 && (
 			<section class="sek" aria-labelledby="h-pv">
 				<div class="sek__h"><h2 id="h-pv"><Sp id="rozcestnik" size={36} />Z blogu</h2><a href="/blog/">Všechny články</a></div>

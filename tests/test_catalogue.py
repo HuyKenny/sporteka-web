@@ -2,7 +2,9 @@
 import json
 import sqlite3
 import sys
+import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -106,6 +108,91 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(self.get('parts'), [1])
         self.assertNotIn(HIT, {slug for slug,_ in self.get('map:1')})
         self.assertTrue(any(i>50 for i,_ in self.get('list:lyzarske-bundy:1')['cards']))
+        self.assertTrue(all(i<=50 for i,_ in self.get('list:lyzarske-bundy:1')['cards'][:8]))
+
+    def test_discovery_limits_and_retention(self):
+        self.db.execute("UPDATE products SET noindex=1,image='https://shop.example/photo.jpg'")
+        for key in ('material','typ'):
+            self.db.execute("INSERT INTO product_params SELECT id,?,'test' FROM products",(key,))
+        self.db.execute("UPDATE offers SET stock=0 WHERE id=3")
+        self.db.execute("UPDATE offers SET active=0 WHERE id=4")
+        self.db.execute("UPDATE offers SET target_url='' WHERE id=5")
+        self.db.execute("UPDATE products SET image='' WHERE id=6")
+        self.db.execute("DELETE FROM product_params WHERE product_id=7 AND key<>'pro'")
+        self.db.execute("DELETE FROM slugs WHERE ref_id=8 AND kind='product'")
+        old = 'kilpi-test40-cerna'
+        yesterday = (date.today()-timedelta(days=1)).isoformat()
+        selected = seo.prepare(self.db,24,100,previous={old:yesterday})
+        self.assertEqual(selected[old],yesterday)
+        self.assertEqual(len(selected),seo.DISCOVERY_LIMIT + 9)
+        self.assertEqual(sum('hyder' in slug for slug in selected),1)
+        self.assertFalse(any(f'kilpi-test{i}-cerna' in selected for i in range(3,9)))
+        self.assertEqual(set(selected), {slug for slug,_ in self.get('map:1')})
+        self.assertEqual(self.get('map:0')[0][0],HIT)
+        self.assertIn(old, {slug for slug,_ in self.get('list:lyzarske-bundy:1')['links']})
+        self.db.execute("UPDATE products SET noindex=1")
+        expired = (date.today()-timedelta(days=91)).isoformat()
+        selected = seo.prepare(self.db,24,100,previous={old:expired})
+        self.assertNotIn(old,selected)
+
+    def test_search_demand_and_colors(self):
+        self.db.execute("UPDATE products SET noindex=1,image='https://shop.example/photo.jpg'")
+        self.db.execute("INSERT INTO product_params SELECT id,'material','test' FROM products")
+        self.db.execute("UPDATE offers SET stock=-1 WHERE id=3")
+        first = self.db.execute("SELECT slug FROM products WHERE id=1").fetchone()[0]
+        selected = seo.prepare(self.db,24,100,{'/'+first+'/', '/kilpi-test3-cerna/','/kilpi-test6-cerna/'},previous={})
+        self.assertFalse(any('hyder' in slug for slug in selected))
+        actual = {s for s,_ in self.get('map:1')}
+        self.assertIn(first,actual)
+        self.assertIn('kilpi-test6-cerna',actual)
+        self.assertNotIn('kilpi-test3-cerna',actual)
+        self.assertNotIn('kilpi-test4-cerna',actual)
+
+    def test_render_copy_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                staticky, STATE=Path(tmp)/'state.db', CATALOG=Path(tmp)/'render.db', LIVE=Path(tmp)/'live.db'):
+            live = sqlite3.connect(staticky.LIVE)
+            fixture(live)
+            live.execute("UPDATE products SET noindex=1 WHERE id=8")
+            live.execute("UPDATE products SET image='https://shop.example/item.jpg' WHERE id=4")
+            live.execute("INSERT INTO product_params VALUES (4,'velikost','XL'),(4,'velikost','L'),(4,'material','test')")
+            live.commit()
+            live.close()
+            state = staticky.state()
+            state.execute("INSERT INTO meta VALUES ('gsc_end',date('now'))")
+            state.execute("INSERT INTO gsc VALUES ('/kilpi-test8-cerna/',10,0)")
+            state.commit()
+            staticky.prepare(state)
+            rendered = sqlite3.connect(staticky.CATALOG)
+            self.assertEqual(dict(rendered.execute("SELECT id,noindex FROM products WHERE id IN (4,5,8,51)")),
+                             {4:0,5:1,8:0,51:0})
+            rendered.close()
+            first = dict(state.execute('SELECT slug,since FROM discovery'))
+            self.assertEqual(set(first),{'kilpi-test4-cerna'})
+            state.execute("UPDATE meta SET value=date('now','-30 days') WHERE key='gsc_end'")
+            state.commit()
+            staticky.prepare(state)
+            self.assertEqual(first,dict(state.execute('SELECT slug,since FROM discovery')))
+            state.close()
+            rendered = sqlite3.connect(staticky.CATALOG)
+            self.assertEqual(dict(rendered.execute("SELECT id,noindex FROM products WHERE id IN (4,5,8)")),
+                             {4:0,5:0,8:0})
+            rendered.close()
+
+    def test_featured_offers_and_alternatives(self):
+        self.assertEqual(len(set(seo.FEATURED)),40)
+        self.assertTrue(set(seo.FEATURED).issubset(seo.PICKS))
+        self.assertEqual(self.get('home'),[51])
+        self.assertEqual([x[2] for x in self.get('detail:51')['alternatives']], [1500,1520])
+        self.assertEqual([x[2] for x in self.get('detail:1')['alternatives']], [1030])
+        self.db.execute("UPDATE offers SET stock=-1 WHERE id=51")
+        self.db.execute("UPDATE product_params SET value='Dámské' WHERE key='pro' AND product_id=3")
+        self.db.execute("UPDATE products SET noindex=1 WHERE id=4")
+        seo.prepare(self.db,24,100)
+        self.assertEqual(self.get('home'),[])
+        self.assertNotIn(HIT,{slug for slug,_ in self.get('map:1')})
+        self.assertEqual([x[2] for x in self.get('detail:1')['alternatives']], [1050])
+        self.assertEqual([x[2] for x in self.get('detail:64')['alternatives']], [1630])
 
     def test_rollout(self):
         self.assertTrue({1,51,65}.issubset(self.get('refresh')))
