@@ -10,7 +10,11 @@ export interface PriceBand {
 }
 export interface Overview extends PriceBand { slug: string; name: string; base?: string }
 interface Snapshot extends PriceBand { cards: Array<[number, number]>; links: Array<[string, string]> }
-export interface Connections { variants?: Array<[string, string, number]>; models?: Array<[string, string]> }
+export interface Connections {
+  variants?: Array<[string, string, number]>;
+  models?: Array<[string, string]>;
+  alternatives?: Array<[string, string, number]>;
+}
 
 export async function cached<T>(db: D1Database, key: string): Promise<T | null> {
   if (!isStatic()) return null;

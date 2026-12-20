@@ -257,9 +257,10 @@ export async function relatedProducts(db: D1Database, catId: number, exclude: nu
   return out;
 }
 
-export async function cardsByIds(db: D1Database, ids: number[]): Promise<Card[]> {
+export async function cardsByIds(db: D1Database, ids: number[], featured = false): Promise<Card[]> {
   if (!ids.length) return [];
-  const rows = (await db.prepare(`SELECT ${CARD_COLS} FROM products p ${CARD_JOIN} WHERE p.id IN (${ids.slice(0, 90).map(() => '?').join(',')}) AND p.status = 'publish'`).bind(...ids.slice(0, 90)).all<Card>()).results;
+  const active = featured ? ' AND p.noindex=0 AND o.active=1 AND o.stock=1 AND o.price=p.min_price AND o.price>0' : '';
+  const rows = (await db.prepare(`SELECT ${CARD_COLS} FROM products p ${CARD_JOIN} WHERE p.id IN (${ids.slice(0, 90).map(() => '?').join(',')}) AND p.status = 'publish'${active}`).bind(...ids.slice(0, 90)).all<Card>()).results;
   const by = new Map(rows.map((r) => [r.id, r]));
   return ids.map((i) => by.get(i)).filter((x): x is Card => !!x);
 }

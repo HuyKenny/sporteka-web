@@ -35,6 +35,7 @@ const disc = best && best.price_old > best.price ? Math.round((1 - best.price / 
 const sizesOf = (o: { sizes?: string }) => { try { return o.sizes ? JSON.parse(o.sizes) as string[] : []; } catch { return []; } };
 const allSizes = [...new Set(v.offers.filter((o) => o.stock !== -1).flatMap(sizesOf))];
 const variants = v.connections?.variants ?? [];
+const alternatives = v.connections?.alternatives ?? [];
 const series = v.connections?.models ?? [];
 const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m), '');
 ---
@@ -103,6 +104,18 @@ const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m),
 			</section>
 		)}
 
+		{best && alternatives.length > 0 && (
+			<section class="sek cenova-data" aria-labelledby="h-alternativy">
+				<h2 id="h-alternativy">Podobné ceny ve stejné kategorii</h2>
+				<p>Rozdíl počítáme proti ceně {cena(best.price)} bez dopravy.</p>
+				<ul class="rada">{alternatives.map(([slug, label, price]) => (
+					<li><a href={'/' + slug + '/'}>{decode(label)}
+						<small>{cena(price)} · {price === best.price ? 'stejná cena' : `o ${cena(Math.abs(price - best.price))} ${price < best.price ? 'méně' : 'více'}`}</small>
+					</a></li>
+				))}</ul>
+				<a class="lnk" href={'/porovnani/#' + [v.p.slug, ...alternatives.map(([slug]) => slug)].join(',')}>Porovnat ceny, dostupnost a parametry</a>
+			</section>
+		)}
 		<div class="pd2">
 			<div>
 			{v.summary.length > 0 && (

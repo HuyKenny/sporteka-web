@@ -16,7 +16,7 @@ import { isStatic } from './server/env';
 const STATIC_MAX_PAGES = 100;
 const capPages = (n: number) => (isStatic() ? Math.min(n, STATIC_MAX_PAGES) : n);
 import { categoryTitle, descFrom, postTitle, productTitle, rmTitle, robots, searchTitle, termTitle } from './seo';
-import { cislo, decode, esc, stripTags } from './format';
+import { cena, cislo, decode, esc, stripTags } from './format';
 import { validImage } from './img';
 import { productSummary } from './souhrn';
 import { shopName } from './shops';
@@ -307,23 +307,30 @@ function productDesc(name: string, offers: Offer[], history: Array<{ day: string
   const shops = new Set(offers.map((o) => o.domain)).size;
   const prices = offers.map((o) => o.price);
   const min = Math.min(...prices), max = Math.max(...prices);
-  const parts = [shops > 1 ? `${shops} ${shops < 5 ? 'obchody' : 'obchodů'}, ceny ${cislo(min)}–${cislo(max)} Kč` : `cena ${cislo(min)} Kč v obchodě ${shopName(offers[0]!.domain)}`];
+  const parts = [shops > 1 ? `${shops} ${shops < 5 ? 'obchody' : 'obchodů'}, ceny od ${cena(min)} do ${cena(max)}` : `cena ${cena(min)} v obchodě ${shopName(offers[0]!.domain)}`];
   const from = new Date(now - 90 * 86400_000).toISOString().slice(0, 10);
   const h = history.filter((x) => x.day >= from && x.min_price > 0);
   if (h.length >= 2) {
     const lo = Math.min(...h.map((x) => x.min_price)), hi = Math.max(...h.map((x) => x.min_price));
-    if (hi - lo >= hi * 0.03) parts.push(min <= lo + 0.5 ? 'nejnižší cena za 3 měsíce' : `za 3 měsíce ${cislo(lo)}–${cislo(hi)} Kč`);
+    if (hi - lo >= hi * 0.03) parts.push(`dříve od ${cena(lo)} do ${cena(hi)}`);
   }
   const sizes = new Set<string>();
-  for (const o of offers) { try { for (const s of (o.sizes ? JSON.parse(o.sizes) as string[] : [])) sizes.add(s); } catch { /* none */ } }
+  for (const o of offers) { if (o.stock !== 1) continue; try { for (const s of (o.sizes ? JSON.parse(o.sizes) as string[] : [])) sizes.add(s); } catch { /* none */ } }
   if (sizes.size) parts.push(`${sizes.size} ${sizes.size === 1 ? 'velikost' : sizes.size < 5 ? 'velikosti' : 'velikostí'} skladem`);
   return `${name}: ${parts.join(', ')}. Srovnání cen a vývoj ceny.`;
+}
+
+function validGtin(value: string) {
+  if (!/^(?:[0-9]{8}|[0-9]{12,14})$/.test(value) || /^0+$/.test(value)) return false;
+  return [...value].reverse().reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10 === 0;
 }
 
 export async function productView(db: D1Database, id: number) {
   const [data, tree, connections] = await Promise.all([loadProduct(db, id), catTree(db), cached<Connections>(db, 'detail:' + id)]);
   if (!data) return null;
-  const { product: p, offers, catIds, history, brand, params } = data;
+  const { product: p, catIds, history, brand, params } = data;
+  // A sold-out or zero-price row cannot set the visible price, summary or structured offer.
+  const offers = data.offers.filter((o) => o.price > 0 && o.stock !== -1);
   const name = decode(p.name);
   // breadcrumb/category: a noindex category (e.g. "Ostatní") only when the product has no other
   const cats = [p.primary_cat, ...catIds].map((i) => tree.byId.get(i)).filter((c): c is Cat => !!c);
@@ -331,9 +338,8 @@ export async function productView(db: D1Database, id: number) {
   const chain = primary ? ancestry(tree, primary.id) : [];
   const url = abs(`/${p.slug}/`);
   // without any offer the page is thin and a Product snippet without offers is invalid → noindex, no Product node
-  const noindex = p.noindex === 1 || !offers.some((o) => o.price > 0);
-  const inStock = offers.filter((o) => o.stock !== -1);
-  const best: Offer | undefined = (inStock.length ? inStock : offers)[0];
+  const noindex = p.noindex === 1 || !offers.length;
+  const best = offers[0];
   // "X od 2 299 Kč" like Heureka/Zboží: the price in the title is what the searcher compares
   const title = productTitle(p.name, p.seo_title, best?.price);
   // seo_desc = Rank Math description or the raw (untexturized) short description from the migration
@@ -361,15 +367,13 @@ export async function productView(db: D1Database, id: number) {
       ...(brand && brand.slug !== 'ostatni' ? { brand: { '@type': 'Brand', name: decode(brand.name) } } : {}),
       ...(primary ? { category: decode(primary.name) } : {}),
       mainEntityOfPage: { '@id': url + '#webpage' },
-      ...(p.ean ? { gtin: p.ean } : {}),
+      ...(validGtin(p.ean) ? { gtin: p.ean } : {}),
       ...(img ? { image: [{ '@type': 'ImageObject', url: img }] } : {}),
       // price comparison: one AggregateOffer over all shops (lowPrice/highPrice/offerCount)
       ...(best ? {
         offers: {
-          '@type': 'AggregateOffer', priceCurrency: 'CZK', lowPrice: String(Math.round(stats.min)), highPrice: String(Math.round(stats.max)), offerCount: String(stats.n),
-          availability: inStock.length ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', itemCondition: 'https://schema.org/NewCondition', url,
-          // Rank Math filter on WordPress: Google warns about offers without it; prices are refreshed nightly
-          priceValidUntil: new Date(renderNow() + 30 * 86400_000).toISOString().slice(0, 10),
+          '@type': 'AggregateOffer', priceCurrency: 'CZK', lowPrice: stats.min, highPrice: stats.max, offerCount: stats.n, url,
+          ...(offers.every((o) => o.stock === 1) ? { availability: 'https://schema.org/InStock' } : {}),
         },
       } : {}),
     }] : []),
@@ -379,7 +383,8 @@ export async function productView(db: D1Database, id: number) {
     jsonLd: [breadcrumbLd(crumbs)],
     extraMeta: [
       { property: 'og:updated_time', content: isoPrague(p.updated_at) },
-      ...(best ? [{ property: 'product:price:amount', content: String(Math.round(best.price)) }, { property: 'product:price:currency', content: 'CZK' }, { property: 'product:availability', content: best.stock === -1 ? 'out of stock' : 'instock' }] : []),
+      ...(best ? [{ property: 'product:price:amount', content: String(best.price) }, { property: 'product:price:currency', content: 'CZK' }] : []),
+      ...(best?.stock === 1 ? [{ property: 'product:availability', content: 'instock' }] : []),
     ],
   };
   // mu-plugin C2: context line links the first category with ≥ 3 products
@@ -479,10 +484,14 @@ export async function homeView(db: D1Database) {
   const [tree, brands, imgs, raw, mag] = await Promise.all([catTree(db), brandList(db), catImages(db), siteCache(db, 'home'), latestPosts(db, 4)]);
   let home: HomeBlocks = { deals: [], popular: [], brands: [], shops: [], products: 0, offers: 0 };
   try { if (raw) home = JSON.parse(raw) as HomeBlocks; } catch { /* nightly block missing */ }
-  const cards = await cardsByIds(db, [...home.deals, ...home.popular]);
+  const featured = await cached<number[]>(db, 'home') ?? [];
+  const cards = await cardsByIds(db, [...featured, ...home.deals, ...home.popular], true);
   const by = new Map(cards.map((c) => [c.id, c]));
   const pick = (ids: number[]) => ids.map((i) => by.get(i)).filter((x): x is Card => !!x);
-  return { tree, brands, imgs, home, deals: pick(home.deals), popular: pick(home.popular), mag };
+  const skip = new Set(featured);
+  const deals = pick(home.deals.filter((id) => !skip.has(id)));
+  deals.forEach((card) => skip.add(card.id));
+  return { tree, brands, imgs, home, featured: pick(featured), deals, popular: pick(home.popular.filter((id) => !skip.has(id))), mag };
 }
 
 export type { Card, Cat, Post, PostCard };

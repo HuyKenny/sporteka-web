@@ -123,11 +123,16 @@ def main():
     sample.extend(sorted((picks & locs) - set(sample)))
     # Removed products and non-indexable pages are not forced back into a sitemap.
     off = sorted(picks - locs)
+    redirected = 0
     with cf.ThreadPoolExecutor(4) as ex:
         for u, (code, chain) in zip(off, ex.map(follow, off)):
             if code != 200:
                 bad('selection unavailable', f'{chain} {u}')
-    print(f'Selection: {len(picks & locs)} in sitemaps, {len(off)} outside (including redirects)', flush=True)
+            elif chain and chain[0] in (301, 302, 307, 308):
+                redirected += 1
+    tips = {SITE + p for p in seo.FEATURED}
+    print(f'Selection: {len(picks & locs)}/{len(picks)} in sitemaps, {len(off)} outside, '
+          f'{redirected} redirects outside. Featured: {len(tips & locs)}/{len(tips)} in sitemaps.', flush=True)
     if SITE + '/' not in sample:
         sample.append(SITE + '/')
 
