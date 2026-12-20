@@ -251,9 +251,9 @@ def generate(db, show=0):
         if bslug_ not in cat_ids:
             continue
         vol = sum(v for k, v in idx.items() if m_rx.search(k) and (b_rx is None or b_rx.search(k)))
-        if vol < MIN_VOL['model']:
-            continue
         slug = slugify(name)
+        if vol < MIN_VOL['model'] and slug not in hand:
+            continue
         if slug in taken or slug in used:
             continue
         cid, cslug, cname = cat_ids[bslug_]

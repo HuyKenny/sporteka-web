@@ -46,6 +46,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seo_catalog as seo  # noqa: E402
+
 APP = Path(__file__).resolve().parent.parent
 LIVE = APP / 'data' / 'live-production.db'          # the catalogue built by katalog.py
 # the copy the local SSR reads (wrangler dev --persist-to tmp-static/state): prepare copies LIVE here and applies the
@@ -168,7 +171,15 @@ def gsc_fetch(db, out_file=None):
         i, c = out.get(p, (0, 0))
         out[p] = (i + int(x['impressions']), c + int(x['clicks']))
     if out_file:
-        Path(out_file).write_text(json.dumps({'start': start, 'end': end, 'pages': out}))
+        payload = {'start': start, 'end': end, 'pages': out}
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            try:
+                if Path(out_file).exists():
+                    payload['inspections'] = json.loads(Path(out_file).read_text()).get('inspections', {})
+                payload['inspections'] = seo.inspect_selection(requests, h, GSC_SITE, payload.get('inspections', {}))
+            except Exception:
+                print('::warning::Inspection unavailable. Keeping search analytics and previous results.')
+        Path(out_file).write_text(json.dumps(payload))
         print(f'GSC {start}..{end}: {len(out)} pages with impressions → {out_file}')
         return
     gsc_store(db, start, end, out)
@@ -216,8 +227,7 @@ def prepare(db):
         hidden_brands = c.execute("""UPDATE brands SET noindex = 1 WHERE noindex = 0 AND slug NOT IN (SELECT slug FROM bt)
             AND '/znacka/' || slug || '/' NOT IN (SELECT path FROM st.gsc)""").rowcount
         print(f'{hidden_brands} brands without a text and without impressions → noindex')
-        files = [r[0] for r in c.execute("SELECT DISTINCT (id - 1) / 5000 + 1 FROM products WHERE status = 'publish' AND noindex = 0 AND offer_count > 0 ORDER BY 1")]
-        c.execute("UPDATE site_cache SET value = ? WHERE key = 'sitemap:files'", (json.dumps(files),))
+    seo.prepare(c, PER_PAGE, MAX_PAGES)
     today = time.strftime('%Y-%m-%d')
     c.execute('INSERT OR IGNORE INTO st.retired SELECT from_path, ? FROM redirects', (today,))
     c.execute('DELETE FROM st.retired WHERE path NOT IN (SELECT from_path FROM redirects)')
@@ -231,6 +241,8 @@ def redirect_plan(m):
     c = sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True)
     st = sqlite3.connect(f'file:{STATE}?mode=ro', uri=True)
     imp = dict(st.execute('SELECT path, impressions + 100 * clicks FROM gsc'))
+    for path in seo.PICKS:
+        imp[path] = max(imp.get(path, 0), 1_000_000)
     since = dict(st.execute('SELECT path, since FROM retired'))
     cut = time.strftime('%Y-%m-%d', time.gmtime(time.time() - STUB_DAYS * 86400))
     # a product back on sale keeps its old row in the catalogue redirects table: its page must win over the 301 / stub
@@ -341,6 +353,41 @@ def search_paths():
         yield f'/_s/w/{w}.json'
 
 
+def product_maps(c):
+    row = c.execute("SELECT value FROM site_cache WHERE key='seo:parts'").fetchone()
+    if not row:
+        row = c.execute("SELECT value FROM site_cache WHERE key='sitemap:files'").fetchone()
+    for n in json.loads(row[0]) if row else []:
+        yield f'/product-sitemap{n}.xml' if n else '/prioritni-sitemap.xml'
+
+
+def listing_paths(c):
+    row = c.execute("SELECT value FROM site_cache WHERE key='seo:sizes'").fetchone()
+    sizes = json.loads(row[0]) if row else {}
+    disc = c.execute("SELECT COUNT(*) FROM products WHERE status = 'publish' AND offer_count > 0 AND disc_pct > 0").fetchone()[0]
+    for p in listing('/slevy/', disc):
+        yield p, 'listing'
+    for slug, total in c.execute('SELECT slug, count_total FROM categories'):
+        for p in listing(f'/{slug}/', sizes.get(slug, total)):
+            yield p, 'listing'
+    for slug, total in c.execute('SELECT slug, count FROM brands WHERE count > 0'):
+        for p in listing(f'/znacka/{slug}/', sizes.get('znacka/' + slug, total)):
+            yield p, 'listing'
+    for slug, total in c.execute('SELECT slug, total FROM facet_pages'):
+        for p in listing(f'/{slug}/', sizes.get(slug, total)):
+            yield p, 'listing'
+
+
+def sync_listings(db, catalog, m):
+    # Partial builds keep product and search shards intact. Recalculate the pagination boundary after grouping.
+    pages = dict(listing_paths(catalog))
+    old = {p for p, in db.execute("SELECT path FROM files WHERE kind='listing'")}
+    db.executemany("DELETE FROM files WHERE path=?", [(p,) for p in old - pages.keys()])
+    db.executemany("INSERT OR IGNORE INTO files(path,kind,shard) VALUES (?,?,?)",
+                   [(p, 'listing', shard_of(p, m)) for p in pages.keys() - old])
+    db.commit()
+
+
 def all_paths():
     """(path, kind) of every page the static site serves (static files of dist/client come separately)."""
     c = sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True)
@@ -348,21 +395,11 @@ def all_paths():
     for p in ('/kategorie/', '/obchody/', '/hledat/', '/api/health', '/robots.txt', '/sitemap_index.xml',
               '/category-sitemap.xml', '/brand-sitemap.xml', '/page-sitemap.xml'):
         yield p, 'page'
-    row = c.execute("SELECT value FROM site_cache WHERE key = 'sitemap:files'").fetchone()
-    for n in json.loads(row[0]) if row else []:
-        yield f'/product-sitemap{n}.xml', 'sitemap'
-    disc = c.execute("SELECT COUNT(*) FROM products WHERE status = 'publish' AND offer_count > 0 AND disc_pct > 0").fetchone()[0]
-    for p in listing('/slevy/', disc):
-        yield p, 'listing'
-    for slug, total in c.execute('SELECT slug, count_total FROM categories'):
-        for p in listing(f'/{slug}/', total):
-            yield p, 'listing'
-    for slug, total in c.execute('SELECT slug, count FROM brands WHERE count > 0'):
-        for p in listing(f'/znacka/{slug}/', total):
-            yield p, 'listing'
-    for slug, total in c.execute('SELECT slug, total FROM facet_pages'):
-        for p in listing(f'/{slug}/', total):
-            yield p, 'listing'
+    for slug in seo.TOOLS:
+        yield f'/{slug}/', 'page'
+    for path in product_maps(c):
+        yield path, 'sitemap'
+    yield from listing_paths(c)
     for (slug,) in c.execute("SELECT slug FROM slugs WHERE kind IN ('page', 'post', 'postcat')"):
         yield f'/{slug}/', 'page'
     for slug in json.loads((APP / 'src/texts/pruvodce.json').read_text()):   # seasonal guides (src/lib/guides.ts)
@@ -585,6 +622,8 @@ def product_hashes():
         add(r[0], 'h', r[1:])
     for r in c.execute('SELECT product_id, key, value FROM product_params ORDER BY product_id, key, value'):
         add(r[0], 'p', r[1:])
+    for key, value in c.execute("SELECT key,value FROM site_cache WHERE key GLOB 'seo:detail:*'"):
+        add(int(key.split(':')[-1]), 'variants', value)
     # categories of the product + the whole category / brand tables (names and slugs appear in crumbs and links)
     glob = hashlib.sha1()
     for r in c.execute('SELECT id, slug, name, parent, noindex FROM categories ORDER BY id'):
@@ -649,13 +688,17 @@ def write_out(path, body):
     f.write_bytes(body)
 
 
-def render(db, shard, limit=None, threads=8, only_missing=False, kind=None, changed=False, sync=True, first_page=False, ignore_stamp=False):
+def render(db, shard, limit=None, threads=8, only_missing=False, kind=None, changed=False, sync=True, first_page=False, ignore_stamp=False, editorial=None):
     if sync:
         sync_paths(db)
     sql = "SELECT path, kind, src, hash FROM files WHERE (shard = ? OR ? = 'ALL') AND kind != 'data'" + (" AND hash = ''" if only_missing else '') \
         + (' AND kind = ?' if kind else '') + ' ORDER BY path'
     rows = db.execute(sql, (shard, shard) + ((kind,) if kind else ())).fetchall()
-    if first_page:   # texts only show on page 1 of a listing
+    if editorial is not None:
+        rows = [r for r in rows if r[1] in ('sitemap', 'page', 'home')
+                or (r[1] == 'listing' and (not first_page or '/page/' not in r[0]))
+                or (r[1] == 'product' and r[0] in editorial)]
+    elif first_page:
         rows = [r for r in rows if '/page/' not in r[0]]
     src = {}
     if changed:
@@ -666,7 +709,7 @@ def render(db, shard, limit=None, threads=8, only_missing=False, kind=None, chan
             rows = [r for r in rows if r[1] != 'product' or not r[3] or src.get(r[0], '').split(':')[-1] != (r[2] or '').split(':')[-1]]
         else:
             rows = [r for r in rows if r[1] != 'product' or not r[3] or src.get(r[0]) != r[2]]   # no hash = never deployed (a failed deploy): render again
-    stubs = redirect_plan(shard_map(db))[1]
+    stubs = redirect_plan(shard_map(db))[1] if any(r[1] == 'stub' for r in rows) else {}
     stamp0 = time.strftime('%Y-%m-%dT%H:%M:%S')
     for r in [r for r in rows if r[1] == 'stub']:
         write_out(r[0], STUB.format(to=html.escape(stubs.get(r[0], '/'))).encode())
@@ -675,8 +718,9 @@ def render(db, shard, limit=None, threads=8, only_missing=False, kind=None, chan
     paths = [r[0] for r in rows]
     # products in catalogue id order: their rows (offers, categories, price history) sit next to each other in the DB, so the
     # SD card reads sequentially — 58 ms/page instead of 205 ms in slug order
-    ids = dict(sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True).execute("SELECT '/' || slug || '/', id FROM products"))
-    paths.sort(key=lambda p: (ids.get(p, 0), p))
+    if editorial is None:
+        ids = dict(sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True).execute("SELECT '/' || slug || '/', id FROM products"))
+        paths.sort(key=lambda p: (ids.get(p, 0), p))
     if limit:
         paths = paths[:limit]
     # 404 page of every shard (a path that matches nothing)
@@ -712,6 +756,10 @@ def render(db, shard, limit=None, threads=8, only_missing=False, kind=None, chan
     with cf.ThreadPoolExecutor(threads) as ex:
         for path, (st, body, loc) in chunks():
             stats[st] = stats.get(st, 0) + 1
+            if path.endswith('.xml'):
+                if st != 200:
+                    raise SystemExit(f'Sitemap failed: {path} HTTP {st}')
+                seo.validate_xml(path, body)
             if st == 200:
                 write_out(path, body)
                 ok.append((stamp, src.get(path, ''), path))
@@ -1028,6 +1076,25 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             time.sleep(3)
         else:
             raise SystemExit('local SSR did not start (tmp-static/wrangler.log)')
+        editorial = set(seo.PICKS) if texts else None
+        rollout = texts and not only and not db.execute("SELECT 1 FROM meta WHERE key='catalogue_groups_v1'").fetchone()
+        if skip_data:
+            # Partial builds also render the index. Keep its child files and new utility routes in sync.
+            m = shard_map(db)
+            with sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True) as catalog:
+                maps = set(product_maps(catalog))
+                if rollout or daily:
+                    sync_listings(db, catalog, m)
+                if rollout:
+                    ids = set(json.loads(catalog.execute("SELECT value FROM site_cache WHERE key='seo:refresh'").fetchone()[0]))
+                    editorial.update('/' + slug + '/' for pid, slug in catalog.execute("SELECT id,slug FROM products") if pid in ids)
+                    print(f'First grouped catalogue: all listing pages and {len(editorial)} selected URLs', flush=True)
+            old_maps = {p for p, in db.execute("SELECT path FROM files WHERE kind='sitemap'")}
+            db.executemany("DELETE FROM files WHERE path=?", [(p,) for p in old_maps - maps])
+            db.executemany("INSERT OR IGNORE INTO files(path,kind,shard) VALUES (?,?,?)",
+                           [(p, 'sitemap', shard_of(p, m)) for p in maps] +
+                           [(f'/{s}/', 'page', shard_of(f'/{s}/', m)) for s in seo.TOOLS])
+            db.commit()
         if skip_data and not texts:
             reconcile_kinds(db)   # daily: no new paths (search / filter data stay), but retired ↔ back on sale is fixed every night
         if texts:   # a new seasonal guide (src/texts/pruvodce.json) and /blog/ go live with the texts push, not a week later
@@ -1065,17 +1132,17 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             if DEADLINE and time.time() > DEADLINE:
                 print(f'deadline: {sh} and later shards wait for the next run')
                 break
-            while render(db, sh, threads=threads, changed=not texts, sync=False, kind='listing' if texts else None, first_page=texts, ignore_stamp=daily) == 'disk':
+            while render(db, sh, threads=threads, changed=not texts, sync=False, first_page=texts and not rollout, ignore_stamp=daily, editorial=editorial) == 'disk':
                 deploy_retry(db, sh, worker_name(sh, prefix), noindex, threads)   # frees the rendered files, then render the rest
-            if texts:   # pages (guides, /blog/, static pages) and the homepage (its 4 newest articles): a handful, rendered whole
-                render(db, sh, threads=threads, sync=False, kind='page')
-                render(db, sh, threads=threads, sync=False, kind='home')
             deploy_retry(db, sh, worker_name(sh, prefix), noindex, threads)
     finally:
         os.killpg(srv.pid, 15)
     print(f'weekly done in {(time.time() - t0) / 3600:.1f} h')
     if FAILED:
         raise SystemExit(f'shards not deployed: {FAILED}')
+    if not only and not daily and (not DEADLINE or time.time() < DEADLINE):
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('catalogue_groups_v1','1')")
+        db.commit()
 
 
 # ---------- cutover / rollback (Worker routes of the zone; rollback = the saved routes back) ----------

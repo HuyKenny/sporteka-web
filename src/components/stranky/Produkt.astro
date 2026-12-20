@@ -33,7 +33,9 @@ const specs = PARAM_ORDER.filter((k) => k !== 'velikost' && v.params[k]?.length)
 const disc = best && best.price_old > best.price ? Math.round((1 - best.price / best.price_old) * 100) : 0;
 // sizes in stock: union over the shops (each offer keeps its own list for the table)
 const sizesOf = (o: { sizes?: string }) => { try { return o.sizes ? JSON.parse(o.sizes) as string[] : []; } catch { return []; } };
-const allSizes = [...new Set(v.offers.flatMap(sizesOf))];
+const allSizes = [...new Set(v.offers.filter((o) => o.stock !== -1).flatMap(sizesOf))];
+const variants = v.connections?.variants ?? [];
+const series = v.connections?.models ?? [];
 const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m), '');
 ---
 <Base title={m.title} description={m.description} canonical={m.canonical} robots={m.robots} ogType={m.ogType} ogImage={m.ogImage} graph={m.graph} jsonLd={m.jsonLd} extraMeta={m.extraMeta} pageType="product">
@@ -54,6 +56,7 @@ const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m),
 			<div class="pi">
 				<h1>{title}</h1>
 				<p class="pi__ctx">Srovnání cen sportovních e-shopů{(v.brand || v.ctxCat) && ' — '}{v.brand && <>značka <a href={`/znacka/${v.brand.slug}/`}>{decode(v.brand.name)}</a></>}{v.brand && v.ctxCat && ', '}{v.ctxCat && <>kategorie <a href={`/${v.ctxCat.slug}/`}>{decode(v.ctxCat.name)}</a></>}.</p>
+				{series.length > 0 && <p class="pi__ctx">Modelová řada {series.map(([slug, name]) => <a class="lnk" href={'/' + slug + '/'}>{name} </a>)}</p>}
 				{specs.length > 0 && <ul class="pi__spec">{specs.slice(0, 5).map(([k, val]) => <li>{k}: <b>{val}</b></li>)}</ul>}
 				{v.p.short_html && <div class="pi__k" set:html={v.p.short_html} />}
 				<div class="pb">
@@ -74,6 +77,8 @@ const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m),
 								<a class="btn btn--l" href={bestHref('hlavni')} target="_blank" rel="nofollow sponsored" data-partner={best.domain} data-price={Math.round(best.price)}>Koupit za {cena(best.price)} v obchodě {shopName(best.domain)}<Ik id="ven" size={18} /></a>
 								{v.stats.n > 1 && <a class="btn btn--g" href="#ceny">Porovnat všech {cislo(v.stats.n)} nabídek</a>}
 							</div>
+							<button type="button" class="do-srovnani" hidden data-compare={v.p.slug} data-params={JSON.stringify(Object.fromEntries(specs))} data-title={title} data-amount={best.price} data-shops={shops} data-availability={best.stock} data-sizes={allSizes.join(', ')} data-shipping={best.delivery_price ?? ''}>Přidat do porovnání</button>
+							{variants.length > 0 && <a class="lnk varianty-odkaz" href="#varianty">Další varianty ({variants.length})</a>}
 							<ul class="pb__d">
 								<li><Ik id="obnova" />Cena ověřena {datum(updated)}, aktualizujeme každý týden</li>
 								<li><Ik id="balik" />Velikost a cenu si před nákupem ověřte v obchodě</li>
@@ -85,6 +90,12 @@ const updated = v.offers.reduce((m, o) => (o.updated_at > m ? o.updated_at : m),
 			</div>
 		</section>
 
+		{variants.length > 0 && (
+			<section class="sek cenova-data" id="varianty">
+				<h2>Další barevné varianty</h2>
+				<ul class="rada">{variants.map(([slug, label, price]) => <li><a href={'/' + slug + '/'}>{decode(label)} <small>od {cena(price)}</small></a></li>)}</ul>
+			</section>
+		)}
 		{v.offers.length > 0 && (
 			<section class="sek" id="ceny" aria-labelledby="h-ceny">
 				<div class="sek__h"><h2 id="h-ceny">Porovnání cen{v.stats.n > 1 && ` (${cislo(v.stats.n)})`}</h2></div>

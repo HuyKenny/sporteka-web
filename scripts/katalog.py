@@ -42,6 +42,7 @@ import kategorie as K
 import velikosti as V  # noqa: E402
 import fasety as FS  # noqa: E402
 import parametry as PM  # noqa: E402
+from seo_catalog import PICKS, TOOLS
 import stranky  # noqa: E402
 
 APP = Path(__file__).resolve().parent.parent
@@ -93,7 +94,7 @@ NOW = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 TODAY = NOW[:10]
 # shops that sell everything fashion: their clothing/shoes only from sport brands
 FASHION_SHOPS = {'Bezvasport cz/sk', 'Answear.cz', 'Spartoo.cz', 'Kokiskashop.cz', 'Allegro.cz', 'Lekarna.cz', 'Benu.cz', 'Diesel.com', 'AboutYou.cz'}
-RESERVED = {'znacka', 'go', 'api', 'page', 'hledat', 'a', 'img', 'robots', 'sitemap', 'o-nas', 'kontakt', 'obchody',
+RESERVED = {*TOOLS, 'znacka', 'go', 'api', 'page', 'hledat', 'a', 'img', 'robots', 'sitemap', 'o-nas', 'kontakt', 'obchody',
             'ochrana-osobnich-udaju', 'podminky-pouziti', 'jak-srovnavame', 'cookies'}
 
 
@@ -559,9 +560,10 @@ def score(c):
 def gsc_protected_keys(env):
     """Product keys (g:<feed>:<group>, ean:<code>) of live products whose page Search Console shows (data/gsc.json): the cap never removes them."""
     gsc_file, live = DATA / 'gsc.json', live_path(env)
-    if not gsc_file.exists() or not live.exists():
+    if not live.exists():
         return set()
-    slugs = [u.strip('/') for u in json.loads(gsc_file.read_text())['pages'] if u.count('/') == 2 and u != '/']
+    pages = set(json.loads(gsc_file.read_text())['pages']) if gsc_file.exists() else set()
+    slugs = [u.strip('/') for u in pages | PICKS if u.count('/') == 2 and u != '/']
     old = sqlite3.connect(f'file:{live}?mode=ro', uri=True)
     keys = set()
     for i in range(0, len(slugs), 500):
@@ -755,7 +757,7 @@ def build(env):
                 slug = f'{slug[:80]}-{pid}'
         if (((lead['cat'] in WEAK_CATS and len({g['feed'] for g in c}) == 1) or ADDON_TITLE.search(K.fold(name)))
                 and min(g['price'] for g in c) < WEAK_FLOOR
-                and (gsc_seen is not None or not op) and f'/{slug}/' not in (gsc_seen or ())):
+                and (gsc_seen is not None or not op) and f'/{slug}/' not in PICKS and f'/{slug}/' not in (gsc_seen or ())):
             weak_dropped += 1   # without Search Console data only new products are skipped (a live page is never removed blind)
             continue
         used_slugs.add(slug)

@@ -1,0 +1,56 @@
+---
+import Base from '../layouts/Base.astro';
+import { BASE } from '../lib/site';
+import { getEnv } from '../lib/server/env';
+import { cached, type Overview } from '../lib/catalogue';
+import { cena, cislo, decode } from '../lib/format';
+export const prerender = false;
+const db = getEnv().DB;
+const [cats, models] = await Promise.all([cached<Overview[]>(db, 'overview'), cached<Overview[]>(db, 'models')]);
+const groups = [{ title: 'Modelové řady', rows: models ?? [] }, { title: 'Sportovní vybavení podle kategorií', rows: cats ?? [] }];
+const available = groups.some(({rows}) => rows.length);
+---
+<Base title="Ceny sportovního vybavení podle kategorií a modelů | Sporteka" description="Srovnejte nejnižší a typické ceny sportovního vybavení. Medián vychází z nejlevnější nabídky pro každý produkt po seskupení barevných variant." canonical={available ? BASE + '/cenovy-prehled/' : undefined} robots={[available ? 'index' : 'noindex','follow']} pageType="page">
+	<div class="w nastroje">
+		<h1>Kolik stojí sportovní vybavení?</h1>
+		<p>Pro představu o běžné ceně sledujte medián. Polovina položek stojí nejvýše tuto částku a druhá polovina alespoň tolik.</p>
+		<p><a class="lnk" href="#metodika">Jak ceny počítáme</a> · <a class="lnk" href="/sportovni-kalkulacky/">Spočítat cenu běhu na kilometr</a></p>
+		{!available && <p>Ceny pro srovnání zatím nejsou k dispozici.</p>}
+		{available && <label class="hledej-radu">Najít model nebo kategorii<input type="search" placeholder="Například běžecká obuv" id="hledej-radu"/></label>}
+		<p role="status" id="vysledky"></p>
+		{groups.map(({ title, rows }) => rows.length > 0 && (
+			<section class="sek" data-series>
+				<h2>{title}</h2>
+				<div class="tw" tabindex="0" role="region" aria-label={title}>
+					<table class="ct">
+						<thead><tr><th scope="col">Název</th><th scope="col">Položky</th><th scope="col">Od</th><th scope="col">Medián</th><th scope="col">Do</th></tr></thead>
+						<tbody>{rows.map((r) => <tr><td><a class="lnk" href={'/' + r.slug + '/'}>{decode(r.name)}</a></td><td>{cislo(r.total)}</td><td>{cena(r.low)}</td><td class="minimum">{cena(r.median)}</td><td>{cena(r.high)}</td></tr>)}</tbody>
+					</table>
+				</div>
+			</section>
+		))}
+		<section class="sek" id="metodika">
+			<h2>Jak ceny počítáme</h2>
+			<p>Vycházíme z aktuálního katalogu Sporteka.cz. Pro každou položku bereme nejnižší nabídkovou cenu bez dopravy. Barevné varianty se shodnou značkou, kategorií, určením a názvem po odebrání barvy počítáme společně. Různé generace rozlišujeme podle názvu. Názvy se mezi obchody mohou lišit, proto se některé varianty zobrazují samostatně.</p>
+			<p>Ceny seřadíme a vezmeme prostřední hodnotu. Při sudém počtu položek zprůměrujeme dvě prostřední ceny. Částky zaokrouhlujeme na koruny. Uvádíme kategorie alespoň s 20 položkami. Jedna položka může patřit do několika kategorií. Výsledky popisují nabídky zapojených obchodů, skutečné prodejní ceny jednotlivých nákupů neznáme.</p>
+		</section>
+	</div>
+</Base>
+<script>
+	const search = document.querySelector<HTMLInputElement>('#hledej-radu');
+	const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+	search?.addEventListener('input', () => {
+		let hits = 0;
+		const q = plain(search.value);
+		for (const section of document.querySelectorAll<HTMLElement>('[data-series]')) {
+			let found = 0;
+			for (const row of section.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
+				row.hidden = !plain(row.cells[0]?.textContent ?? '').includes(q);
+				if (!row.hidden) found++;
+			}
+			section.hidden = !found;
+			hits += found;
+		}
+		document.getElementById('vysledky')!.textContent = hits ? 'Počet výsledků ' + hits : 'Nenašli jsme žádnou shodu. Zkuste kratší název.';
+	});
+</script>

@@ -23,6 +23,11 @@ import urllib.error
 import urllib.parse
 import time
 import urllib.request
+from pathlib import Path
+from xml.etree import ElementTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seo_catalog as seo  # noqa: E402
 
 SITE = 'https://sporteka.cz'
 UA = {'User-Agent': 'Mozilla/5.0 sporteka-audit MalinaCron'}
@@ -84,14 +89,45 @@ def main():
     st, _, idx = get(SITE + '/sitemap_index.xml')
     if st != 200:
         sys.exit(f'sitemap_index.xml: HTTP {st}')
-    locs = []
-    for sm in re.findall(r'<loc>([^<]+)</loc>', idx):
-        s2, _, body = get(sm)
-        if s2 != 200:
+    locs = set()
+    products = set()
+    for sm in seo.validate_xml('/sitemap_index.xml', idx):
+        s2, headers, body = get(sm)
+        if s2 != 200 or 'xml' not in headers.get('content-type', '').lower():
             bad('sitemap', f'{s2} {sm}')
-        locs += re.findall(r'<loc>([^<]+)</loc>', body)
-    print(f'sitemaps: {len(locs)} URLs', flush=True)
-    sample = rnd.sample(locs, min(a.sample, len(locs)))
+            continue
+        try:
+            path = urllib.parse.urlsplit(sm).path
+            content = set(seo.validate_xml(path, body))
+        except (ElementTree.ParseError, ValueError):
+            bad('invalid sitemap', sm)
+            continue
+        if locs & content:
+            bad('repeated sitemap URLs', sm)
+        locs.update(content)
+        if path.startswith(('/prioritni-sitemap', '/product-sitemap')):
+            products.update(content)
+    if not products:
+        bad('sitemap', 'no products')
+    # Compare ALL published product URLs with the manifest, not just HTTP samples.
+    import sqlite3
+    import staticky
+    with sqlite3.connect(f'file:{staticky.CATALOG}?mode=ro', uri=True) as db:
+        expected = {SITE + '/' + slug + '/' for (part,) in db.execute("SELECT value FROM site_cache WHERE key GLOB 'seo:map:*'")
+                    for slug, day in json.loads(part)}
+    if products != expected:
+        bad('product coverage', f'{len(expected - products)} missing, {len(products - expected)} unexpected')
+    print(f'sitemaps: {len(locs)} URLs, {len(products)} products', flush=True)
+    sample = rnd.sample(sorted(locs), min(a.sample, len(locs)))
+    picks = {SITE + p for p in seo.PICKS}
+    sample.extend(sorted((picks & locs) - set(sample)))
+    # Removed products and non-indexable pages are not forced back into a sitemap.
+    off = sorted(picks - locs)
+    with cf.ThreadPoolExecutor(4) as ex:
+        for u, (code, chain) in zip(off, ex.map(follow, off)):
+            if code != 200:
+                bad('selection unavailable', f'{chain} {u}')
+    print(f'Selection: {len(picks & locs)} in sitemaps, {len(off)} outside (including redirects)', flush=True)
     if SITE + '/' not in sample:
         sample.append(SITE + '/')
 
@@ -161,8 +197,6 @@ def main():
           f'{throttled} still rate-limited after retries)', flush=True)
 
     # retired products / renamed categories: _redirects + stub pages must land on a 200
-    sys.path.insert(0, __file__.rsplit('/', 1)[0])
-    import staticky  # noqa: PLC0415
     db = staticky.state()
     rules, _ = staticky.redirect_plan(staticky.shard_map(db))
     rr = [x for lst in rules.values() for x in lst if ':' not in x[0] and '*' not in x[0]]

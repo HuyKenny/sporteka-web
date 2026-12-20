@@ -1,5 +1,6 @@
 // View models for each page type: data from D1 + SEO meta (title, description, canonical, prev/next, robots, JSON-LD)
 // matching the WordPress/Rank Math output. Templates only render what these return.
+import { cached, listingSnapshot, type Connections, type Overview } from './catalogue';
 import { renderNow } from './now';
 import {
   ancestry, brandList, catImages, catPrices, catTree, hasCatGuide, cardsByIds, facets, listDiscounted, listPosts, listProducts, loadBrand, loadCategory, loadPost, loadProduct,
@@ -22,7 +23,7 @@ import { shopName } from './shops';
 
 export interface Meta {
   title: string; description: string; canonical?: string; prev?: string; next?: string; robots: string[];
-  ogType?: string; ogImage?: string; graph: unknown[]; jsonLd: unknown[]; extraMeta?: Array<{ property?: string; name?: string; content: string }>;
+  ogType?: string; ogImage?: string | undefined; graph: unknown[]; jsonLd: unknown[]; extraMeta?: Array<{ property?: string; name?: string; content: string }>;
   /** Rank Math prints a short Organization node (no logo) on product-category archives. */
   shortOrg?: boolean;
 }
@@ -105,7 +106,14 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
     if (one && landings[one]) return { redirect: `/${landings[one]}/` } as const;
   }
   const q = toListQuery(f, page, brands, fc);
-  const { items, total } = await listProducts(db, { cat: cat.id }, q, fp ? undefined : cat.count_total);
+  const listing = filtered ? null : await listingSnapshot(db, fp?.slug ?? cat.slug, page);
+  const unresolved = fp && !q.brands.length && !q.params.length && !q.disc;
+  const { items, total } = listing ?? (unresolved ? { items: [], total: 0 } :
+    await listProducts(db, { cat: cat.id }, q, fp ? undefined : cat.count_total));
+  const stats = listing?.stats;
+  const models = page === 1 && !filtered ? (await cached<Overview[]>(db, 'models') ?? [])
+    .filter((model) => model.base === cat.slug && model.slug !== fp?.slug && (!fp || fp.qs.startsWith('p_model=') ||
+      (fp.qs.startsWith('znacka=') && model.slug.startsWith(fp.qs.slice(7) + '-')))).slice(0, 12) : [];
   const pages = capPages(Math.max(1, Math.ceil(total / PER_PAGE)));
   if (page > pages) return null;
   const chain = ancestry(tree, cat.id);
@@ -121,12 +129,12 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
   const base = fp ? `/${fp.slug}/` : `/${cat.slug}/`;
   const url = abs(pagePath(base, page));
   const lowest = fp || (fc?.lo ?? 0) < 100 ? 0 : fc!.lo;
-  const count = fp ? fp.total : cat.count_total;
+  const count = stats?.count ?? (fp ? fp.total : cat.count_total);
   const title = categoryTitle(cat.name, cat.seo_title, page, lowest, count);
   const crumbs: Crumb[] = [{ name: 'Domů', url: '/' }, ...chain.map((c) => ({ name: decode(c.name), url: `/${c.slug}/` })), ...(fp ? [{ name: fp.h1, url: base }] : [])];
   // robots as on WordPress (live snapshot at the migration: thin categories outside the priority list are noindex),
   // plus an emptied category
-  const noindex = fp ? fp.noindex === 1 || total < fp.min_products || !hasFacetText(fp.slug) : cat.noindex === 1 || cat.seo_robots.includes('noindex') || cat.count_total === 0;
+  const noindex = fp ? fp.noindex === 1 || (stats?.count ?? total) < fp.min_products || !hasFacetText(fp.slug) : cat.noindex === 1 || cat.seo_robots.toLowerCase().includes('noindex') || total === 0;
   let faq: Array<{ q: string; a: string }> = [];
   try { faq = page === 1 && cat.faq_json ? JSON.parse(cat.faq_json) : []; } catch { /* broken JSON = no FAQ */ }
   const meta: Meta = {
@@ -146,8 +154,8 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
     jsonLd: [], shortOrg: true, ogType: 'website',
   };
   return {
-    meta, cat, crumbs, items, total, page, pages, base, f, qs: toQuery(fp ? parseFilters(facet!.user) : f), kids, kidsTitle, tree, fc, brands, imgs, landings, faq,
-    popular: [...lands].sort((x, y) => y.volume - x.volume).slice(0, 12).map((l) => ({ slug: l.slug, h1: l.h1 })),
+    meta, cat, crumbs, items, total, stats, models, page, pages, base, f, qs: toQuery(fp ? parseFilters(facet!.user) : f), kids, kidsTitle, tree, fc, brands, imgs, landings, faq,
+    popular: lands.filter((x) => !models.some((m) => m.slug === x.slug)).sort((x, y) => y.volume - x.volume).slice(0, 12).map((l) => ({ slug: l.slug, h1: l.h1 })),
     guide: page === 1 && !filtered ? cat.guide_html : '',
     dataLine: page === 1 && !filtered && !fp ? catDataLine(fc, brands) : '',
     guides: page === 1 && !filtered ? guidesFor(chain.map((c) => c.slug)) : [],
@@ -214,7 +222,8 @@ export async function brandView(db: D1Database, slug: string, page: number, sp: 
   f.znacka = [];
   const filtered = isFiltered(f);
   const q = toListQuery(f, page, brands, fc, tree);
-  const { items, total } = await listProducts(db, { brand: b.id }, q, b.count);
+  const listing = filtered ? null : await listingSnapshot(db, 'znacka/' + b.slug, page);
+  const { items, total } = listing ?? await listProducts(db, { brand: b.id }, q, b.count);
   const pages = capPages(Math.max(1, Math.ceil(total / PER_PAGE)));
   if (page > pages && page > 1) return null;
   const base = `/znacka/${b.slug}/`;
@@ -298,7 +307,7 @@ function productDesc(name: string, offers: Offer[], history: Array<{ day: string
   const shops = new Set(offers.map((o) => o.domain)).size;
   const prices = offers.map((o) => o.price);
   const min = Math.min(...prices), max = Math.max(...prices);
-  const parts = [shops > 1 ? `${shops} ${shops < 5 ? 'obchody' : 'obchodů'}, ceny ${cislo(min)}–${cislo(max)} Kč` : `cena ${cislo(min)} Kč v obchodě ${shopName(offers[0].domain)}`];
+  const parts = [shops > 1 ? `${shops} ${shops < 5 ? 'obchody' : 'obchodů'}, ceny ${cislo(min)}–${cislo(max)} Kč` : `cena ${cislo(min)} Kč v obchodě ${shopName(offers[0]!.domain)}`];
   const from = new Date(now - 90 * 86400_000).toISOString().slice(0, 10);
   const h = history.filter((x) => x.day >= from && x.min_price > 0);
   if (h.length >= 2) {
@@ -312,7 +321,7 @@ function productDesc(name: string, offers: Offer[], history: Array<{ day: string
 }
 
 export async function productView(db: D1Database, id: number) {
-  const [data, tree] = await Promise.all([loadProduct(db, id), catTree(db)]);
+  const [data, tree, connections] = await Promise.all([loadProduct(db, id), catTree(db), cached<Connections>(db, 'detail:' + id)]);
   if (!data) return null;
   const { product: p, offers, catIds, history, brand, params } = data;
   const name = decode(p.name);
@@ -322,7 +331,7 @@ export async function productView(db: D1Database, id: number) {
   const chain = primary ? ancestry(tree, primary.id) : [];
   const url = abs(`/${p.slug}/`);
   // without any offer the page is thin and a Product snippet without offers is invalid → noindex, no Product node
-  const noindex = p.noindex === 1 || offers.length === 0;
+  const noindex = p.noindex === 1 || !offers.some((o) => o.price > 0);
   const inStock = offers.filter((o) => o.stock !== -1);
   const best: Offer | undefined = (inStock.length ? inStock : offers)[0];
   // "X od 2 299 Kč" like Heureka/Zboží: the price in the title is what the searcher compares
@@ -375,7 +384,7 @@ export async function productView(db: D1Database, id: number) {
   };
   // mu-plugin C2: context line links the first category with ≥ 3 products
   const ctxCat = catIds.map((cid) => tree.byId.get(cid)).find((c): c is Cat => !!c && c.count_direct >= 3) ?? null;
-  return { meta, p, name, offers, best, stats, history, brand, primary, crumbs, relCats, related, tree, img, gallery, params, ctxCat, summary };
+  return { meta, p, name, connections, offers, best, stats, history, brand, primary, crumbs, relCats, related, tree, img, gallery, params, ctxCat, summary };
 }
 
 /** Split the product description at the empty Content Egg headings ("Porovnání cen …", "Vývoj ceny …"):

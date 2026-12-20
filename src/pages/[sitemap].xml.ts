@@ -4,7 +4,7 @@ import { getEnv } from '../lib/server/env';
 import { sitemapFile } from '../lib/sitemap';
 
 export const prerender = false;
-const NAME = /^(page-sitemap|category-sitemap|brand-sitemap|product-sitemap\d{1,3})$/;
+const NAME = /^(prioritni-sitemap|page-sitemap|category-sitemap|brand-sitemap|product-sitemap[1-9]\d{0,7})$/;
 export const GET: APIRoute = async ({ params }) => {
   const name = String(params.sitemap ?? '');
   const xml = NAME.test(name) ? await sitemapFile(getEnv().DB, name) : null;

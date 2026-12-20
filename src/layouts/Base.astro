@@ -83,6 +83,9 @@ const ld = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
 <slot />
 </main>
 <Footer />
+<a href="/porovnani/" class="srovnat-vyber" id="vyber" hidden></a>
+<div class="vh" id="stav-vyberu" aria-live="polite"></div>
+<script src="../scripts/porovnani.ts"></script>
 <script src="../scripts/ui.ts"></script>
 {ga && <Fragment set:html={ga4Footer(ga, pageType)} />}
 </body>

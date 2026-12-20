@@ -26,6 +26,7 @@ const logo = shopLogo(p.best_domain);
 			{ceny && p.disc_pct >= 10 && <span class="k__s">−{p.disc_pct} %</span>}
 		</div>
 		<H class="k__n"><a href={href}>{name}</a></H>
+		{p.variantCount && p.variantCount > 1 && <a class="varianty-odkaz" href={href + '#varianty'}>{p.variantCount} {p.variantCount < 5 ? 'varianty' : 'variant'}</a>}
 		{!ceny ? (
 			<p class="k__m">{shops > 1 ? `Srovnání cen v ${shops} obchodech` : 'Cena u obchodu'}</p>
 		) : p.min_price > 0 ? (
@@ -41,5 +42,6 @@ const logo = shopLogo(p.best_domain);
 		) : (
 			<a class="btn btn--g k__b" href={href} tabindex="-1">Zobrazit</a>
 		)}
+		{ceny && p.min_price > 0 && <button type="button" class="do-srovnani" hidden data-compare={p.slug} data-title={name} data-amount={p.min_price} data-shops={shops} data-availability={p.in_stock}>Porovnat</button>}
 	</article>
 </li>

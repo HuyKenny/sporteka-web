@@ -1,0 +1,134 @@
+"""Regression tests on the actual SQLite schema. No production state, network or credentials."""
+import json
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import seo_catalog as seo
+import staticky
+
+HIT = 'alpine-pro-iretam-panska-lyzarska-bunda-khaki'
+
+
+def fixture(db):
+    db.executescript((ROOT / 'migrations/0001_init.sql').read_text().split('CREATE VIRTUAL TABLE')[0])
+    db.executemany('INSERT INTO categories(id,slug,name,count_total,count_direct) VALUES (?,?,?,?,?)',
+                   [(1,'lyzarske-bundy','Lyžařské bundy',64,64), (2,'tenisky','Tenisky',9,9)])
+    db.execute("INSERT INTO slugs SELECT slug,'category',id FROM categories")
+    db.executemany('INSERT INTO brands(id,slug,name,count,noindex) VALUES (?,?,?,?,?)',
+                   [(1,'kilpi','Kilpi',50,1),(2,'alpine-pro','Alpine Pro',14,0),(3,'nike','Nike',9,0)])
+    for i in range(1,74):
+        pid = 1700000 if i == 73 else i
+        brand = 1 if i<=50 else 2 if i<=64 else 3
+        cat = 1 if i<=64 else 2
+        name = f'Kilpi Test{i} černá' if brand == 1 else f'Alpine Pro Bundy{i} zelená' if brand == 2 else f'Nike Air Max {i} Blue'
+        if i in (1,2):
+            name = 'Pánská lyžařská bunda Kilpi Hyder ' + ('modrá' if i == 1 else 'černá')
+        if i == 51:
+            name = 'Alpine Pro Iretam pánská lyžařská bunda khaki'
+        slug = HIT if i==51 else seo.slugify(name)
+        price = 1000 + i*10
+        db.execute("""INSERT INTO products(id,slug,name,brand_id,primary_cat,min_price,max_price,offer_count,shop_count,best_offer_id,
+            created_at,updated_at,noindex,in_stock,pop,best_domain) VALUES (?,?,?,?,?,?,?,1,1,?,'2026-10-01','2026-10-02',?,1,?,'shop.example')""",
+            (pid,slug,name,brand,cat,price,price,pid,int(i==51),500-i))
+        db.execute("INSERT INTO offers(id,product_id,feed,unique_id,domain,price,target_url,go_slug,updated_at,delivery_price,sizes) VALUES (?,?,'f',?,'shop.example',?,'https://shop.example/',?,'2026-11-02',?,?)",
+                   (pid,pid,str(pid),price,slug,0 if i==51 else None,'["XL"]'))
+        db.execute("INSERT INTO slugs VALUES (?,'product',?)",(slug,pid))
+        db.execute("INSERT INTO cat_products VALUES (?,'2026-10-01',?,1,?,?,0)",(cat,pid,price,500-i))
+        db.execute("INSERT INTO brand_products VALUES (?,'2026-10-01',?)",(brand,pid))
+        db.execute("INSERT INTO product_params VALUES (?,'pro','Pánské')",(pid,))
+        if brand == 3:
+            db.execute("INSERT INTO product_params VALUES (?,'model','Nike Air Max')",(pid,))
+    db.executemany("""INSERT INTO facet_pages(id,slug,base_slug,qs,h1,seo_title,seo_desc,total) VALUES (?,?,?,?,?,'','',?)""",
+        [(1,'kilpi-lyzarska-bunda','lyzarske-bundy','znacka=kilpi','Kilpi lyžařská bunda',50),
+         (2,'damske-tenisky','tenisky','p_pro=damske','Dámské tenisky',9),
+         (3,'nike-air-max','tenisky','p_model=nike-air-max','Nike Air Max',9),
+         (4,'panske-tenisky','tenisky','p_pro=panske','Pánské tenisky',9)])
+    db.execute("DELETE FROM product_params WHERE product_id=1700000 AND key='model'")
+    db.commit()
+
+
+class Catalogue(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        fixture(self.db)
+        seo.prepare(self.db,24,100)
+
+    def tearDown(self):
+        self.db.close()
+
+    def get(self,key):
+        return json.loads(self.db.execute("SELECT value FROM site_cache WHERE key=?",('seo:'+key,)).fetchone()[0])
+
+    def test_sitemap(self):
+        self.assertEqual(len(seo.PICKS),268)
+        self.assertEqual(self.get('parts'),[0,1])
+        self.assertEqual(self.get('map:0'),[[HIT,'2026-11-02']])
+        self.assertEqual(len(self.get('map:1')),72)
+        self.assertEqual(len({s for n in self.get('parts') for s,_ in self.get('map:'+str(n))}),73)
+        self.db.execute('UPDATE offers SET active=0 WHERE product_id=51')
+        with patch.object(seo,'BATCH',24):
+            seo.sitemap_parts(self.db)
+        self.assertEqual(self.get('parts'),[1,2,3])
+        self.assertEqual(list(staticky.product_maps(self.db)),[f'/product-sitemap{i}.xml' for i in (1,2,3)])
+
+    def test_distinct_pages(self):
+        pages = [self.get('list:lyzarske-bundy:'+str(n)) for n in range(1,4)]
+        self.assertEqual(pages[0]['total'],63)
+        self.assertEqual(pages[0]['median'],1330)
+        cards = [i for page in pages for i,count in page['cards']]
+        self.assertEqual(len(set(cards)),63)
+        self.assertIn(51,cards[:24])
+        self.assertIn((1,2),[tuple(c) for page in pages for c in page['cards']])
+        self.assertNotIn(2,cards)
+        self.assertEqual(self.get('detail:1')['variants'][0][2],1020)
+        self.assertTrue(all(i <= 50 for i,_ in self.get('list:kilpi-lyzarska-bunda:1')['cards']))
+        self.assertEqual(self.get('list:damske-tenisky:1')['total'],0)
+        self.assertEqual(dict(self.db.execute("SELECT slug,noindex FROM facet_pages WHERE noindex=1")),{'damske-tenisky':1,'panske-tenisky':1})
+        self.assertEqual(self.get('detail:65')['models'][0][0],'nike-air-max')
+
+    def test_model_boundaries(self):
+        def key(name, sex='damske'):
+            return seo.family(name,1,2,(sex,),'nike')
+        self.assertIsNone(key('Nike bunda černá'))
+        self.assertNotEqual(key('Nike Pegasus 41 black'),key('Nike Pegasus 42 blue'))
+        self.assertNotEqual(key('Nike Pegasus 41 black'),key('Nike Pegasus 41 blue','panske'))
+        self.assertEqual(key('Nike Pegasus 41 black'),key('Nike Pegasus 41 blue'))
+
+    def test_missing_stock_and_mixed_visibility(self):
+        self.db.execute('UPDATE products SET noindex=1 WHERE brand_id=2')
+        self.db.execute('UPDATE offers SET stock=-1 WHERE product_id=51')
+        seo.prepare(self.db,24,100)
+        self.assertEqual(self.get('parts'), [1])
+        self.assertNotIn(HIT, {slug for slug,_ in self.get('map:1')})
+        self.assertTrue(any(i>50 for i,_ in self.get('list:lyzarske-bundy:1')['cards']))
+
+    def test_rollout(self):
+        self.assertTrue({1,51,65}.issubset(self.get('refresh')))
+        state = sqlite3.connect(':memory:')
+        state.execute('CREATE TABLE files (path TEXT PRIMARY KEY, kind TEXT, shard TEXT)')
+        state.execute("INSERT INTO files VALUES ('/lyzarske-bundy/page/4/', 'listing', 'main')")
+        state.execute("INSERT INTO files VALUES ('/test/', 'product', 'main')")
+        staticky.sync_listings(state, self.db, {'l':'s01'})
+        pages = dict(state.execute('SELECT path, shard FROM files'))
+        self.assertNotIn('/lyzarske-bundy/page/4/',pages)
+        self.assertEqual(pages['/lyzarske-bundy/page/3/'],'s01')
+        self.assertEqual(pages['/test/'],'main')
+        state.close()
+
+    def test_xml(self):
+        url = '<url><loc>https://sporteka.cz/tenisky/</loc></url>'
+        def validate(s):
+            return seo.validate_xml('/product-sitemap1.xml','<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+s+'</urlset>')
+        self.assertEqual(validate(url),['https://sporteka.cz/tenisky/'])
+        for bad in ('',url+url,url.replace('sporteka.cz','example.com'),'<html/>'):
+            with self.assertRaises(ValueError):
+                validate(bad)
+
+
+if __name__ == '__main__':
+    unittest.main()

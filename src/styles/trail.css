@@ -281,3 +281,57 @@ h3 { font-family: var(--font); font-weight: 700; }
 	.ga__m img { inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); }
 	.pd { gap: 14px; }
 }
+
+/* Comparison, price overview and running tools */
+.do-srovnani, .varianty-odkaz { position:relative; z-index:2; color:var(--les); text-decoration:underline; font-size:.86rem; font-weight:650; padding:7px 3px; white-space:normal; }
+.do-srovnani { cursor:pointer; background:none; border:none; min-height:40px; }
+.do-srovnani[aria-pressed=true] { color:var(--ink); background:var(--les-l); border-radius:8px; }
+.pb .do-srovnani { margin:6px 12px 0 0; }
+.srovnat-vyber { position:fixed; z-index:45; right:16px; bottom:18px; padding:12px 20px; font-weight:700; color:#fff; background:var(--les); border:2px solid #fff; box-shadow:var(--sh-s); border-radius:30px; }
+.srovnat-vyber[hidden],.do-srovnani[hidden],.nastroje [hidden] { display:none!important; }
+.t-product .srovnat-vyber { bottom:90px; }
+.nastroje { padding-top:32px; padding-bottom:44px; }
+.nastroje > p, #metodika p, .vypocty p, .cenova-data p { max-width:76ch; color:var(--ink2); line-height:1.55; margin:14px 0; }
+.nastroje .tw { margin:16px 0; }
+.nastroje .ct th,.nastroje .ct td { white-space:normal; overflow-wrap:anywhere; }
+.nastroje .ct td { min-width:105px; }
+.nastroje .ct td:first-child { min-width:160px; }
+.nastroje .ct .minimum { background:var(--les-l); font-weight:700; color:var(--les-d); }
+#srovnani .ct th { width:20%; min-width:155px; vertical-align:top; }
+#srovnani .ct th:first-child { width:125px; min-width:112px; }
+#srovnani .ct thead button { display:block; }
+.pasmo, .vypocty, .pole { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.pasmo div { padding:16px; border-radius:12px; background:var(--bg2); }
+.pasmo div:nth-child(2) { background:var(--les-l); }
+.pasmo dt { color:var(--ink2); font-size:.9rem; }
+.pasmo dd { font:700 clamp(1.15rem, 3vw, 2rem) var(--disp); margin:4px 0 0; }
+.rada { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:10px; list-style:none; padding:0; }
+.rada li a { display:block; border:1px solid var(--line2); border-radius:12px; color:var(--les); font-weight:600; padding:13px 15px; height:100%; }
+.rada li a:hover { background:var(--les-l); }
+.rada small { color:var(--ink2); display:block; margin-top:5px; }
+.vypocty { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; margin:30px 0; }
+.vypocty section { border:2px solid var(--ink); border-radius:16px; box-shadow:var(--sh); padding:clamp(16px,3vw,32px); }
+.vypocty h2 { margin:0 0 20px; }
+.vypocty fieldset { margin:0 0 12px; padding:0; min-width:0; border:0; }
+.vypocty legend { font-weight:700; margin-bottom:6px; }
+.pole { grid-template-columns:repeat(auto-fit,minmax(0,1fr)); align-items:end; }
+.nastroje label { font-size:.9rem; font-weight:600; display:block; min-width:0; }
+.nastroje input { display:block; font-size:1rem; border:1px solid var(--line2); border-radius:8px; background:var(--bg2); padding:12px 8px; width:100%; min-width:0; margin-top:5px; }
+.trasy { display:flex; flex-wrap:wrap; gap:5px; margin:10px 0 20px; }
+.trasy button { font:inherit; font-size:.85rem; border-radius:30px; padding:8px 11px; background:var(--nebe); border:1px solid transparent; cursor:pointer; }
+.trasy button:hover { border-color:var(--les); }
+.vypocty output { display:block; margin-top:20px; background:var(--les-l); color:var(--les-d); font-weight:700; padding:16px; border-radius:10px; }
+.hledej-radu { max-width:540px; margin-top:24px; }
+@media (max-width:760px) {
+	.vypocty { grid-template-columns:1fr; }
+	.pasmo { grid-template-columns:1fr; gap:4px; }
+	.pasmo div { display:flex; align-items:center; justify-content:space-between; padding:10px; }
+	.pasmo dd { margin:0; }
+	.nastroje .tw .ct th, .nastroje .tw .ct td { display:table-cell; padding:9px; }
+}
+
+@media (max-width:520px) {
+  #srovnani .ct:not(:has(tr > :nth-child(4))) { table-layout:fixed; width:100%; min-width:0; }
+  #srovnani .ct:not(:has(tr > :nth-child(4))) :is(th,td) { min-width:0; width:auto; padding:6px; font-size:.8rem; }
+  #srovnani .ct:not(:has(tr > :nth-child(4))) th:first-child { width:27%; }
+}
