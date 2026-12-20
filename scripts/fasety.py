@@ -188,7 +188,9 @@ def generate(db, show=0):
     hand.update(json.loads(MODEL_GUIDES.read_text()))
     prev = {(r[1], r[2]): (r[0], r[3]) for r in db.execute('SELECT slug, base_slug, qs, h1 FROM facet_pages') if r[0] in hand}
     prev_rows = {r[1]: r for r in db.execute('SELECT * FROM facet_pages') if r[1] in hand}
-    taken = {r[0] for r in db.execute('SELECT slug FROM slugs')} | {r[0] for r in db.execute('SELECT slug FROM categories')} | {r[0] for r in db.execute('SELECT slug FROM brands')}
+    # A formerly hand-written facet can become a real category or page in a newer catalogue.
+    registered = {r[0] for r in db.execute('SELECT slug FROM slugs')} | {r[0] for r in db.execute('SELECT slug FROM categories')}
+    taken = registered | {r[0] for r in db.execute('SELECT slug FROM brands')}
     cats = db.execute('SELECT id, slug, name, count_total FROM categories WHERE count_total >= ? ORDER BY count_total DESC', (MIN_PRODUCTS,)).fetchall()
     out, used = [], set()
 
@@ -330,7 +332,7 @@ def generate(db, show=0):
             fid += 1
         ids.add(fid)
         rows.append((fid, r['slug'], r['cslug'], r['qs'], r['h1'], t['title'], t['desc'], t['intro'], t['second'], json.dumps(t['faq'], ensure_ascii=False), r['h1'].lower(), r['vol'], MIN_PRODUCTS, r['n'], 0, '2026-11-01'))
-    kept = [tuple(r) for sl, r in prev_rows.items() if sl not in new_slugs and sl not in {x[1] for x in rows}]
+    kept = [tuple(r) for sl, r in prev_rows.items() if sl not in new_slugs and sl not in registered]
     if kept:   # a text landing whose demand / products fell below the thresholds this week is not dropped (its page is live and indexed)
         print(f'fasety: keeping {len(kept)} landings with hand texts that no longer pass the thresholds', file=sys.stderr)
     db.executemany('INSERT INTO facet_pages (id, slug, base_slug, qs, h1, seo_title, seo_desc, intro_html, second_html, faq_json, keyword, volume, min_products, total, noindex, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows + kept)

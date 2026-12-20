@@ -151,6 +151,33 @@ class Catalogue(unittest.TestCase):
         seo.prepare(self.db,24,100)
         self.assertNotIn('nike-shox-tl', {m['slug'] for m in self.get('models')})
 
+    def test_category_takes_precedence_over_old_facet(self):
+        import fasety
+        slug = 'detske-inline-brusle'
+        self.db.execute('UPDATE categories SET slug=? WHERE id=1', (slug,))
+        self.db.execute("UPDATE slugs SET slug=? WHERE kind='category' AND ref_id=1", (slug,))
+        self.db.execute("UPDATE facet_pages SET slug=?, base_slug='tenisky',qs='p_model=nike-air-max' WHERE id=1", (slug,))
+        with patch.object(fasety, 'MIN_RESULT', 0), patch.object(fasety,'load_kw',return_value=({'nike air max':400}, {})):
+            fasety.generate(self.db)
+        self.assertIsNone(self.db.execute("SELECT id FROM facet_pages WHERE slug=?", (slug,)).fetchone())
+        # Also exercise a fast web rollout from an older mirror without a catalogue rebuild.
+        self.db.execute('''INSERT INTO facet_pages (id,slug,base_slug,qs,h1,seo_title,seo_desc,total)
+            VALUES (100,?,'tenisky','p_model=nike-air-max','Dětské brusle','','',8)''',(slug,))
+        seo.prepare(self.db,24,100)
+        self.assertEqual(self.get('list:'+slug+':1')['total'],63)
+        self.assertEqual(list(staticky.listing_paths(self.db)).count(('/'+slug+'/', 'listing')), 1)
+        self.assertIsNone(self.db.execute("SELECT id FROM facet_pages WHERE slug=?", (slug,)).fetchone())
+
+    def test_preflight_blocks_duplicate_across_maps(self):
+        ns = 'http://www.sitemaps.org/schemas/sitemap/0.9'
+        index = f'<sitemapindex xmlns="{ns}">' + ''.join(
+            f'<sitemap><loc>https://sporteka.cz/{name}-sitemap.xml</loc></sitemap>' for name in ('category','page')) + '</sitemapindex>'
+        def fetch(path):
+            body = f'<urlset xmlns="{ns}"><url><loc>https://sporteka.cz/tenisky/</loc></url></urlset>'
+            return (200, index if path == '/sitemap_index.xml' else body, '')
+        with patch.object(staticky,'fetch',side_effect=fetch), self.assertRaisesRegex(ValueError,'repeated across'):
+            staticky.check_sitemaps()
+
     def test_xml(self):
         url = '<url><loc>https://sporteka.cz/tenisky/</loc></url>'
         def validate(s):

@@ -10,7 +10,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 PICKS = frozenset((APP / 'src/texts/vyber-produktu.txt').read_text().splitlines())
 TOOLS = ('sportovni-kalkulacky', 'porovnani', 'cenovy-prehled')
-MODEL_GUIDES = APP / 'src/data/modelove-rady.json'
+MODEL_GUIDES = APP / 'src/texts/modelove-rady.json'
 BATCH = 5000
 COLORS = set('cerna bila seda modra cervena zelena zluta oranzova ruzova fialova hneda bezova zlata stribrna tyrkysova vinova khaki \
 black white gray grey blue red green yellow orange pink purple brown beige gold silver navy'.split())
@@ -116,6 +116,14 @@ def prepare(db, per_page, max_pages):
         AND EXISTS (SELECT 1 FROM offers o WHERE o.product_id=products.id AND active=1 AND price>0 AND stock<>-1)
         AND EXISTS (SELECT 1 FROM slugs s WHERE s.slug=products.slug AND s.kind='product' AND s.ref_id=products.id)""")
     db.execute("""UPDATE brands SET noindex=0 WHERE count>=3 AND '/znacka/'||slug||'/' IN (SELECT path FROM picks)""")
+    # Match dispatch.ts: registered root routes take precedence over a legacy facet.
+    # This is the temporary render copy. Do not overwrite the real category's list, pagination or filters.
+    shadowed = [s for s, in db.execute("""SELECT f.slug FROM facet_pages f
+        WHERE EXISTS (SELECT 1 FROM slugs s WHERE s.slug=f.slug)
+           OR EXISTS (SELECT 1 FROM categories c WHERE c.slug=f.slug)""")]
+    if shadowed:
+        db.executemany("DELETE FROM facet_pages WHERE slug=?", [(s,) for s in shadowed])
+        print(f'Skipped {len(shadowed)} shadowed facets: {sorted(shadowed)[:10]}')
     sitemap_parts(db)
     # A missing filter must never silently become an unfiltered copy of the parent.
     hand = {s for s, t in json.loads((APP / 'src/texts/fasety.json').read_text()).items() if t.get('guide_html')}
