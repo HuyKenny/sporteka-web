@@ -40,7 +40,9 @@ export async function sitemapFile(db: D1Database, name: string): Promise<string 
   }
   if (name === 'category-sitemap') {
     const cats = await all<{ slug: string }>('SELECT slug FROM categories WHERE noindex = 0 AND count_total > 0 AND instr(lower(seo_robots), \'noindex\')=0 ORDER BY menu_order');
-    const fps = await all<{ slug: string; u: string }>('SELECT slug, updated_at AS u FROM facet_pages WHERE noindex = 0 AND total >= min_products');
+    const fps = await all<{ slug: string }>(`SELECT f.slug FROM facet_pages f WHERE f.noindex = 0 AND f.total >= f.min_products
+      AND NOT EXISTS (SELECT 1 FROM slugs s WHERE s.slug = f.slug)
+      AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.slug = f.slug)`);
     return urlset([[`${BASE}/`, ''], ...cats.map((c): [string, string] => [`${BASE}/${c.slug}/`, '']), ...fps.filter((f) => hasFacetText(f.slug)).map((f): [string, string] => [`${BASE}/${f.slug}/`, ''])]);
   }
   if (name === 'brand-sitemap') {

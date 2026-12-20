@@ -279,7 +279,7 @@ MODELS = [
     ('Asics Gel-Rocket', 'sportovni-obuv', r'asics', r'gel.?rocket'),
     ('Puma Smash', 'tenisky', r'puma', r'(^|\W)smash'),
     ('Salomon XA Pro 3D', 'sportovni-obuv', r'salomon', r'xa.?pro'),
-    # Model ranges with own guides in src/data/modelove-rady.json. Require brand and token boundaries.
+    # Model ranges with own guides in src/texts/modelove-rady.json. Require brand and token boundaries.
     ('Nike Shox', 'tenisky', r'\bnike\b', r'\bshox\b'),
     ('Nike Shox TL', 'tenisky', r'\bnike\b', r'\bshox[\s-]+tl\b'),
     ('Adidas SL 72', 'tenisky', r'\badidas\b', r'\bsl[\s-]?72\b'),

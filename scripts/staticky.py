@@ -361,6 +361,25 @@ def product_maps(c):
         yield f'/product-sitemap{n}.xml' if n else '/prioritni-sitemap.xml'
 
 
+def check_sitemaps():
+    """Validate the entire local sitemap tree before replacing the first live shard."""
+    def read(path):
+        status, body, _ = fetch(path)
+        if status != 200:
+            raise SystemExit(f'Sitemap failed: {path} HTTP {status}')
+        return seo.validate_xml(path, body)
+    children = read('/sitemap_index.xml')
+    seen = set()
+    for url in children:
+        path = urllib.parse.urlsplit(url).path
+        locs = read(path)
+        repeated = seen.intersection(locs)
+        if repeated:
+            raise ValueError(f'URL repeated across sitemap files: {path} {min(repeated)}')
+        seen.update(locs)
+    print(f'Sitemap preflight OK: {len(children)} files, {len(seen)} unique URLs', flush=True)
+
+
 def listing_paths(c):
     row = c.execute("SELECT value FROM site_cache WHERE key='seo:sizes'").fetchone()
     sizes = json.loads(row[0]) if row else {}
@@ -1076,6 +1095,7 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             time.sleep(3)
         else:
             raise SystemExit('local SSR did not start (tmp-static/wrangler.log)')
+        check_sitemaps()
         editorial = set(seo.PICKS) if texts else None
         rollout = texts and not only and not db.execute("SELECT 1 FROM meta WHERE key='catalogue_groups_v1'").fetchone()
         if skip_data:
