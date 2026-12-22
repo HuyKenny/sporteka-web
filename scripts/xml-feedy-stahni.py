@@ -42,6 +42,17 @@ OUTDIR = APP / "data/cj"
 UA = "SportekaFeed/1.0 (+https://sporteka.cz)"
 FAILED = OUTDIR / "_failed.json"   # ids whose download failed in this run; read by feedy-kontrola.py
 failed = []
+# The Actions step stops at 30 min and kills the run mid-file, before _failed.json is written (22. 12. 2026): stop starting
+# new shops after this many minutes instead; the shops left keep their previous file.
+DEADLINE = time.monotonic() + float(os.environ.get("XML_FEEDS_MAX_MINUTES", "25")) * 60
+
+
+def out_of_time(shop):
+    if time.monotonic() < DEADLINE:
+        return False
+    print(f"{shop['id']} {shop.get('name', '')}: time budget used up, keeping the previous file", file=sys.stderr)
+    failed.append(shop["id"])
+    return True
 AP_PARTNER = "5453"   # AffiliatePort partner id (public: part of every tracking link)
 EHUB_CLICK ="https://ehub.cz/system/scripts/click.php?a_aid={aid}&a_bid={bid}&desturl="
 
@@ -243,6 +254,8 @@ def convert(shop, resp, link_of):
 
 
 def run(shop, url, link_of):
+    if out_of_time(shop):
+        return 0
     dest = OUTDIR / f"{shop['id']}.jsonl.gz"
     prev = 0
     if dest.exists():
@@ -352,6 +365,8 @@ def td_records(shop, page_url):
 
 
 def run_td(shop):
+    if out_of_time(shop):
+        return 0
     dest = OUTDIR / f"{shop['id']}.jsonl.gz"
     prev = sum(1 for _ in gzip.open(dest, "rt", encoding="utf-8")) if dest.exists() else 0
     tmp = OUTDIR / f"{shop['id']}.tmp"
