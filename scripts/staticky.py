@@ -906,6 +906,9 @@ def redirects_for(db, shard, m):
         lines.append(f'{path} {loc} 301')
     if shard in (MAIN, 'ALL'):
         lines.append('/produkt/:slug/ /:slug/ 301')
+    # old WordPress product sitemaps (/product-sitemap1.xml … ~300, still crawled; 404 map 22. 12. 2026): one dynamic rule in
+    # every shard, whichever Worker the route sends them to
+    lines.append('/product-sitemap* /sitemap_index.xml 301')
     seen, uniq = set(), []   # Cloudflare refuses a _redirects file with two rules for one path (a retired product is in the catalogue table AND renders as a 301)
     for ln in lines:
         k = ln.split(' ', 1)[0]
