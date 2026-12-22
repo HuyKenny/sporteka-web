@@ -179,6 +179,38 @@ class Catalogue(unittest.TestCase):
                              {4:0,5:0,8:0})
             rendered.close()
 
+    def test_free_fit(self):
+        # Workers Free: noindex products leave the static site; a shard over the budget loses its least valuable products,
+        # never one with impressions; listing pagination follows the products left
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                staticky, STATE=Path(tmp)/'state.db', CATALOG=Path(tmp)/'render.db', LIVE=Path(tmp)/'live.db',
+                CLIENT=Path(tmp)/'client', KEEP=Path(tmp)/'keep', FILE_BUDGET=30):
+            live = sqlite3.connect(staticky.LIVE)
+            fixture(live)
+            live.execute("UPDATE products SET noindex=1 WHERE id IN (60,61)")
+            live.commit()
+            live.close()
+            state = staticky.state()
+            state.executemany('INSERT INTO shards VALUES (?,?)', [('k','s01'),('_','s02'),('a','s03'),('n','s04')])
+            state.execute("INSERT INTO gsc VALUES ('/kilpi-test8-cerna/',10,0)")
+            state.commit()
+            staticky.prepare(state)
+            r = sqlite3.connect(staticky.CATALOG)
+            hidden = {i for i, in r.execute('SELECT id FROM products WHERE status=?', (staticky.HIDDEN,))}
+            self.assertTrue({60, 61} <= hidden)
+            self.assertEqual([s for s, in r.execute("SELECT slug FROM products WHERE status='publish' AND slug GLOB 'kilpi-*'")],
+                             ['kilpi-test8-cerna'])
+            r.close()
+            m = dict(state.execute('SELECT prefix, shard FROM shards'))
+            cnt, _ = staticky.shard_counts(m)
+            self.assertLessEqual(cnt['s01'], 30)
+            paths = {p for p, _ in staticky.all_paths()}
+            self.assertNotIn('/kilpi-test9-cerna/', paths)
+            self.assertIn('/znacka/kilpi/', paths)          # one product left: page 1 only
+            self.assertNotIn('/znacka/kilpi/page/2/', paths)
+            self.assertIn('/kilpi-test8-cerna/', paths)
+            state.close()
+
     def test_featured_offers_and_alternatives(self):
         self.assertEqual(len(set(seo.FEATURED)),40)
         self.assertTrue(set(seo.FEATURED).issubset(seo.PICKS))

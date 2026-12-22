@@ -4,6 +4,18 @@ import { isStatic } from '../../lib/server/env';
 import Ik from '../Ik.astro';
 import Sp from '../Sp.astro';
 import { SECTIONS } from '../../lib/ikony';
+// Free plan (22. 12. 2026): dropped products, brands and deep listing pages have no file of their own. Send the visitor
+// to the nearest listing that has one: /x/page/N/ -> /x/, a product slug -> the longest listing slug it starts with
+// (/_nf.json, written by scripts/staticky.py deploy), else the site search for its words. The response stays a 404.
+const NEAREST = `(function(){var p=location.pathname,go=function(t){if(t&&t!==p)location.replace(t)};
+var m=p.match(/^(\\/.+\\/)page\\/\\d+\\/?$/);if(m)return go(m[1]);
+var seg=decodeURIComponent(p).replace(/^\\/+|\\/+$/g,'').toLowerCase();
+if(!seg||seg.indexOf('.')>=0||seg.charAt(0)==='_')return;
+fetch('/_nf.json').then(function(r){return r.ok?r.json():null}).then(function(d){var l=(d&&d.l)||[],best='';
+if(seg.indexOf('znacka/')!==0)for(var i=0;i<l.length;i++){var s=l[i];if(s.indexOf('/')<0&&s.length>best.length&&(seg===s||seg.indexOf(s+'-')===0))best=s}
+if(best)return go('/'+best+'/');
+var w=seg.replace(/^znacka\\//,'').split(/[-\\/]+/).filter(function(x){return x&&!/^\\d+$/.test(x)}).slice(0,4).join(' ');
+if(w)go('/hledat/?s='+encodeURIComponent(w))}).catch(function(){})})();`;
 ---
 <Base title="Stránka nenalezena | Sporteka" robots={['follow', 'noindex']} pageType="404">
 	<div class="w e404">
@@ -19,4 +31,5 @@ import { SECTIONS } from '../../lib/ikony';
 		</div>
 		<ul class="hero__q" style="justify-content:center">{SECTIONS.slice(0, 8).map((s) => <li><a href={`/${s.slug}/`}>{s.label}</a></li>)}</ul>
 	</div>
+	{isStatic() && <script is:inline set:html={NEAREST} />}
 </Base>

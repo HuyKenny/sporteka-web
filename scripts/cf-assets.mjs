@@ -49,6 +49,9 @@ async function api(method, url, body, headers = {}) {
 }
 
 const m = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+// Workers Free (since 22. 12. 2026): 20 000 files per Worker version, refused only after the upload (code 10304): check first
+const LIMIT = Number(process.env.CF_ASSET_LIMIT || 20000);
+if (Object.keys(m.files).length > LIMIT) throw new Error(`${m.worker}: ${Object.keys(m.files).length} files > ${LIMIT} per Worker version (Workers Free): not uploaded`);
 const manifest = {};
 const local = new Map();   // hash → [path, abs file]
 for (const [p, e] of Object.entries(m.files)) {
@@ -62,7 +65,6 @@ for (const [p, e] of Object.entries(m.files)) {
     manifest[p] = { hash: e.hash, size: e.size };
   }
 }
-if (Object.keys(manifest).length > 100000) throw new Error('more than 100 000 files in one Worker version');
 
 // The upload JWT of a session can expire or be refused mid-upload (401 on a 30k-file shard after ~40 min, 16. 11. 2026):
 // then open a new session with the same manifest — Cloudflare answers with only the blobs it still lacks — and go on.

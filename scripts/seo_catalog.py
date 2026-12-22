@@ -190,7 +190,9 @@ def product_links(db, groups, detail):
                 detail[pid]['alternatives'] = links
 
 
-def prepare(db, per_page, max_pages, search_paths=(), previous=None):
+def prepare(db, per_page, max_pages, search_paths=(), previous=None, fixed=None):
+    """fixed: a discovery selection made by an earlier pass (staticky.py fit_free re-runs this after hiding products);
+    it keeps its direct links from page one without a new discovery round."""
     db.execute("DELETE FROM site_cache WHERE key GLOB 'seo:*'")
     db.execute('DROP TABLE IF EXISTS temp.picks')
     db.execute('CREATE TEMP TABLE picks(path TEXT PRIMARY KEY)')
@@ -242,7 +244,7 @@ def prepare(db, per_page, max_pages, search_paths=(), previous=None):
             groups[i] = ids[0]
             detail[i]['variants'] = [(*labels[j], rows[j][1]) for j in ids if j != i]
     del families
-    selected = discover(db, rows, groups, previous) if previous is not None else {}
+    selected = dict(fixed) if fixed is not None else discover(db, rows, groups, previous) if previous is not None else {}
     # A model deep in a large listing must still have a direct link from page one.
     # The category template suppresses any links already present in the visible grid.
     if selected:

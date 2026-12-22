@@ -72,7 +72,12 @@ def cred(name, file='.sporteka-credentials.env'):
         pass
     return ''
 GSC_SITE = 'sc-domain:sporteka.cz'
-STUB_DAYS = 180       # a retired product without a 301 slot keeps a "no longer sold" stub this long
+# Workers Free since 22. 12. 2026 (Kenny: stay on Free, fewer products / categories are fine): at most 20 000 static files
+# per Worker version and no new Worker (100/100 on the account). prepare() fits every shard to FILE_BUDGET by hiding
+# products (fit_free); deploy refuses a manifest over FILE_LIMIT before anything is uploaded.
+FILE_LIMIT = 20_000
+FILE_BUDGET = 18_500   # planning target (headroom for products added by the daily runs)
+HIDDEN = 'static-off'  # products.status of a product the static site does not carry (render copy only)
 RULES_PER_SHARD = 1800  # Cloudflare: 2 000 static _redirects rules per Worker version
 STATE = APP / 'data' / 'static-state.db'
 OUT = APP / 'tmp-static' / 'out'
@@ -208,6 +213,12 @@ def prepare(db):
     os.replace(tmp, CATALOG)
     c = sqlite3.connect(CATALOG)
     c.execute('ATTACH ? AS st', (str(STATE),))
+    apply_rules(c)
+    c.close()
+
+
+def apply_rules(c):
+    """Lifecycle rules on the render copy (c: the copy with the state DB attached as st)."""
     # the rule only acts on fresh numbers: stale impressions would hide products that Google meanwhile shows
     gsc_end = (c.execute("SELECT value FROM st.meta WHERE key = 'gsc_end'").fetchone() or [''])[0]
     have_gsc = c.execute('SELECT COUNT(*) FROM st.gsc').fetchone()[0] > 0 and \
@@ -242,7 +253,63 @@ def prepare(db):
     after = c.execute("SELECT COUNT(*) FROM products WHERE status='publish' AND noindex=0").fetchone()[0]
     print(f'render copy ready; products without noindex: {before} → {after}'
           + ('' if have_gsc else ' (no fresh GSC data, suppression skipped)'))
-    c.close()
+    fit_free(c, selected, search_paths)
+
+
+def shard_counts(m):
+    """Files per Worker as the next deploy would hold them: every path + the built static assets + 404.html (+ /_nf.json in main)."""
+    import collections
+    search_index.cache_clear()
+    filter_index.cache_clear()
+    cnt, kinds = collections.Counter(), collections.Counter()
+    for p, k in all_paths():
+        sh = shard_of(p, m)
+        cnt[sh] += 1
+        kinds[sh, k] += 1
+    for p in client_files():
+        cnt[shard_of(p, m)] += 1
+    for sh in set(m.values()) | {MAIN}:
+        cnt[sh] += 1
+    cnt[MAIN] += 1
+    return cnt, kinds
+
+
+def fit_free(c, selected, search_paths):
+    """Workers Free (22. 12. 2026): the static site carries only the products Google may index (noindex ones leave every
+    listing, the search, the filters and the sitemaps; their URLs end on the 404 page, whose script sends the visitor to the
+    nearest listing). A shard still over FILE_BUDGET loses its least valuable products (fewest shops, out of stock, least
+    popular; never one with impressions or a hand pick) until it fits. The status change lives in the render copy only."""
+    m = dict(c.execute('SELECT prefix, shard FROM st.shards'))
+    if not m:
+        return
+    hidden = c.execute('UPDATE products SET status = ? WHERE status = ? AND noindex = 1', (HIDDEN, 'publish')).rowcount
+    keep = set(search_paths) | set(seo.PICKS)
+    for rnd in range(1, 7):
+        fixed = {s: d for s, d in selected.items() if c.execute(
+            "SELECT 1 FROM products WHERE slug = ? AND status = 'publish'", (s,)).fetchone()}
+        seo.prepare(c, PER_PAGE, MAX_PAGES, search_paths, None, fixed=fixed)
+        c.commit()
+        cnt, kinds = shard_counts(m)
+        over = {sh: n - FILE_BUDGET for sh, n in cnt.items() if n > FILE_BUDGET}
+        print(f'Free fit {rnd}: {hidden} products hidden; files per Worker {dict(sorted(cnt.items()))}', flush=True)
+        if not over:
+            return cnt, kinds
+        cut = []
+        for sh, extra in sorted(over.items()):
+            cands = [(rank, pid) for pid, slug, *rank in c.execute(
+                "SELECT id, slug, shop_count, in_stock, pop FROM products WHERE status = 'publish' AND offer_count > 0")
+                if shard_of(f'/{slug}/', m) == sh and f'/{slug}/' not in keep]
+            if not cands:   # the check before render skips this shard (its live version stays); the others still deploy
+                print(f'!! Free fit: {sh} has {cnt[sh]} files and no product to drop — '
+                      f'{ {k: n for (s2, k), n in kinds.items() if s2 == sh} }', flush=True)
+                continue
+            cands.sort()
+            cut += [pid for _, pid in cands[:int(extra * 1.15) + 50]]
+        if not cut:
+            return cnt, kinds
+        c.executemany('UPDATE products SET status = ? WHERE id = ?', [(HIDDEN, pid) for pid in cut])
+        hidden += len(cut)
+    print(f'!! Free fit: still over {FILE_BUDGET} files after 6 rounds: {over}', flush=True)
 
 
 def redirect_plan(m):
@@ -252,8 +319,6 @@ def redirect_plan(m):
     imp = dict(st.execute('SELECT path, impressions + 100 * clicks FROM gsc'))
     for path in seo.PICKS:
         imp[path] = max(imp.get(path, 0), 1_000_000)
-    since = dict(st.execute('SELECT path, since FROM retired'))
-    cut = time.strftime('%Y-%m-%d', time.gmtime(time.time() - STUB_DAYS * 86400))
     # a product back on sale keeps its old row in the catalogue redirects table: its page must win over the 301 / stub
     live = {f'/{s}/' for (s,) in c.execute("SELECT slug FROM products WHERE status = 'publish' AND offer_count > 0 "
                                            "UNION SELECT slug FROM facet_pages UNION SELECT slug FROM categories")}
@@ -266,7 +331,7 @@ def redirect_plan(m):
         lst.sort(key=lambda r: (-imp.get(r[0], 0), r[0]))
         rules[sh] = sorted(lst[:RULES_PER_SHARD])
         for frm, to, _ in lst[RULES_PER_SHARD:]:
-            if imp.get(frm, 0) > 0 or since.get(frm, '9999') >= cut:
+            if imp.get(frm, 0) > 0:   # Free plan: a stub is a file; the rest ends on the 404 page's client redirect
                 stubs[frm] = to
     return rules, stubs
 
@@ -294,6 +359,7 @@ def fold(t):
 WORD = re.compile(r'[a-z0-9]+')
 SEARCH_TOP = 48      # products per word file
 SEARCH_MIN = 2       # a word needs at least this many products to get a file
+SEARCH_WORDS = FILE_BUDGET - 1400   # word files in the /_s/ shard (+ ≤ 1 296 prefix files + n.json); the most frequent words win
 
 
 @functools.lru_cache(maxsize=1)
@@ -310,6 +376,8 @@ def search_index():
             if len(lst) < SEARCH_TOP:
                 lst.append(pid)
     keep = {w for w, n in count.items() if n >= SEARCH_MIN}
+    if len(keep) > SEARCH_WORDS:   # Free plan: one Worker holds every /_s/ file
+        keep = set(sorted(keep, key=lambda w: (-count[w], w))[:SEARCH_WORDS])
     return {w: post[w] for w in keep}, {w: count[w] for w in keep}
 
 
@@ -395,13 +463,19 @@ def listing_paths(c):
     disc = c.execute("SELECT COUNT(*) FROM products WHERE status = 'publish' AND offer_count > 0 AND disc_pct > 0").fetchone()[0]
     for p in listing('/slevy/', disc):
         yield p, 'listing'
+    # sizes = listings seo_catalog.prepare filled (products the static site carries): a category without any keeps its page 1
+    # (menus link it), a brand / facet without any has no page (Free plan, 22. 12. 2026)
     for slug, total in c.execute('SELECT slug, count_total FROM categories'):
-        for p in listing(f'/{slug}/', sizes.get(slug, total)):
+        for p in listing(f'/{slug}/', sizes.get(slug, 0 if sizes else total)):
             yield p, 'listing'
     for slug, total in c.execute('SELECT slug, count FROM brands WHERE count > 0'):
+        if sizes and 'znacka/' + slug not in sizes:
+            continue
         for p in listing(f'/znacka/{slug}/', sizes.get('znacka/' + slug, total)):
             yield p, 'listing'
     for slug, total in c.execute('SELECT slug, total FROM facet_pages'):
+        if sizes and slug not in sizes:
+            continue
         for p in listing(f'/{slug}/', sizes.get(slug, total)):
             yield p, 'listing'
 
@@ -812,11 +886,15 @@ def build_search(db, threads=8):
     sync_paths(db)
     post, count = search_index()
     c = sqlite3.connect(f'file:{CATALOG}?mode=ro', uri=True)
+    row = c.execute("SELECT value FROM site_cache WHERE key='seo:sizes'").fetchone()
+    built = json.loads(row[0]) if row else None   # only listings with a page (Free plan: brands without products have none)
     names = {
         'c': [[f'/{slug}/', html.unescape(n), t] for slug, n, t in
-              c.execute('SELECT slug, name, count_total FROM categories WHERE count_total > 0 AND noindex = 0 ORDER BY count_total DESC')],
+              c.execute('SELECT slug, name, count_total FROM categories WHERE count_total > 0 AND noindex = 0 ORDER BY count_total DESC')
+              if built is None or slug in built],
         'b': [[f'/znacka/{slug}/', html.unescape(n), t] for slug, n, t in
-              c.execute("SELECT slug, name, count FROM brands WHERE count > 0 AND slug != 'ostatni' ORDER BY count DESC")],
+              c.execute("SELECT slug, name, count FROM brands WHERE count > 0 AND slug != 'ostatni' ORDER BY count DESC")
+              if built is None or 'znacka/' + slug in built],
     }
     files = {'/_s/n.json': names}
     by2 = {}
@@ -968,6 +1046,13 @@ def deploy(db, shard, worker=None, noindex=False):
         if every or shard_of(p, m) == shard:
             files[p] = {'file': f}
     files['/404.html'] = {'file': str(OUT / '404.html')}
+    if shard in (MAIN, 'ALL'):
+        # one small index for the 404 page's script (src/components/stranky/Nenalezeno.astro): the listings that have a page,
+        # so a dropped product / brand URL lands on the nearest one instead of a dead end (Free plan: no stub file per URL)
+        nf = sorted(p.strip('/') for (p,) in db.execute(
+            "SELECT path FROM files WHERE kind = 'listing' AND path NOT LIKE '%/page/%' AND status = 200"))
+        write_out('/_nf.json', json.dumps({'l': nf}, ensure_ascii=False, separators=(',', ':')).encode())
+        files['/_nf.json'] = {'file': str(OUT / '_nf.json')}
     pending = []
     rows = db.execute('SELECT path, hash, size, status FROM files WHERE status = 200') if every else \
         db.execute('SELECT path, hash, size, status FROM files WHERE shard = ?', (shard,))
@@ -980,6 +1065,8 @@ def deploy(db, shard, worker=None, noindex=False):
             pending.append(path)
         elif h:
             files[file_of(path)] = {'hash': h, 'size': size}
+    if len(files) > FILE_LIMIT:   # Workers Free refuses the version (code 10304) only after the upload: stop before it
+        raise OverBudget(f'{worker}: {len(files)} files > {FILE_LIMIT} (Workers Free) — not deployed; prepare/fit_free must trim')
     headers = SECURITY + ('/*\n  X-Robots-Tag: noindex, nofollow\n' if noindex else '')
     manifest = {'worker': worker, 'compatibility_date': COMPAT,
                 'config': {'html_handling': 'auto-trailing-slash', 'not_found_handling': '404-page'},
@@ -1017,17 +1104,25 @@ class MissingBlobs(SystemExit):
     """The state names a file hash Cloudflare no longer holds (those rows are reset to hash ''); weekly re-renders them."""
 
 
+class OverBudget(SystemExit):
+    """A shard holds more files than a Workers Free version allows; nothing was uploaded."""
+
+
 def deploy_retry(db, sh, worker, noindex, threads):
     """deploy; when Cloudflare misses blobs, render exactly those pages (hash reset by deploy) and deploy again."""
     for attempt in range(3):
         try:
             return deploy(db, sh, worker, noindex)
+        except OverBudget as e:
+            print(f'!! {e}', flush=True)   # the live version stays; the other shards still deploy, the run ends red
+            FAILED.append(sh)
+            return
         except MissingBlobs as e:
             print(f'{sh}: {e} — re-rendering them (attempt {attempt + 1})', flush=True)
             render(db, sh, threads=threads, only_missing=True, sync=False)   # pages; data files come back in deploy
     try:
         deploy(db, sh, worker, noindex)
-    except MissingBlobs as e:
+    except (MissingBlobs, OverBudget) as e:
         # the live version of this shard stays as it was; the other shards still deploy, the run ends red (weekly)
         print(f'!! {sh}: {e} — not deployed', flush=True)
         FAILED.append(sh)
@@ -1050,6 +1145,19 @@ def env_file():
                  f"DATA_DAY={time.strftime('%Y-%m-01')}\nIMG_SECRET={sec}\n")
     os.chmod(f, 0o600)
     return f
+
+
+def files_per_worker(db):
+    """shard → files its next deploy holds (state rows that have or will get a file + static assets + 404.html, + /_nf.json)."""
+    import collections
+    m = shard_map(db)
+    n = collections.Counter(dict(db.execute("SELECT shard, COUNT(*) FROM files WHERE status IN (0, 200) GROUP BY shard")))
+    for p in client_files():
+        n[shard_of(p, m)] += 1
+    for sh in set(m.values()) | {MAIN}:
+        n[sh] += 1
+    n[MAIN] += 1
+    return n
 
 
 def worker_name(shard, prefix):
@@ -1080,6 +1188,13 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
         r = subprocess.run(['npx', 'astro', 'build'], cwd=APP, env={**os.environ, 'BUILD_ID': 'static'}, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit(f'astro build failed: {r.stderr[-500:]}')
+    free_first = not db.execute("SELECT 1 FROM meta WHERE key = 'free_fit_v1'").fetchone()
+    if free_first and daily and not only:
+        # the first nightly run after the Free fit drops ~1M paths (hidden products, stubs) and rebuilds search / filter data
+        # without them: a full run instead of the prices-only one (a texts push by day stays quick; its shards over the
+        # limit are skipped by the check before render until this has run once)
+        print('Free fit: first nightly run → full run (paths, search, filters)', flush=True)
+        daily = skip_data = False
     if texts or daily:
         skip_data = True
     (APP / 'tmp-static').mkdir(exist_ok=True)
@@ -1134,7 +1249,14 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
                            [(f'/{s}/', 'page', shard_of(f'/{s}/', m)) for s in seo.TOOLS])
             db.commit()
         if skip_data and not texts:
-            reconcile_kinds(db)   # daily: no new paths (search / filter data stay), but retired ↔ back on sale is fixed every night
+            now = {p: k for p, k in all_paths()}
+            reconcile_kinds(db, now)   # daily: no new paths (search / filter data stay), but retired ↔ back on sale is fixed every night
+            # products the Free fit hid since the last full run leave too (their files leave with this deploy)
+            gone = [(p,) for p, k in db.execute("SELECT path, kind FROM files WHERE kind IN ('product', 'stub')").fetchall() if p not in now]
+            db.executemany('DELETE FROM files WHERE path = ?', gone)
+            db.commit()
+            if gone:
+                print(f'paths dropped (hidden products / stubs): {len(gone)}', flush=True)
         if texts:   # a new seasonal guide (src/texts/pruvodce.json) and /blog/ go live with the texts push, not a week later
             m = shard_map(db)
             have = {p for (p,) in db.execute("SELECT path FROM files WHERE kind = 'page'")}
@@ -1166,10 +1288,16 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
             search_index.cache_clear()
             filter_index.cache_clear()
         shards = [MAIN] + sorted({s for (s,) in db.execute('SELECT DISTINCT shard FROM shards')})
+        size = files_per_worker(db)
+        print('files per Worker (Free limit {}): {}'.format(FILE_LIMIT, dict(sorted(size.items()))), flush=True)
         for sh in (only or shards):
             if DEADLINE and time.time() > DEADLINE:
                 print(f'deadline: {sh} and later shards wait for the next run')
                 break
+            if size.get(sh, 0) > FILE_LIMIT:   # fail fast: no render, no upload; the live version of the shard stays
+                print(f'!! {sh}: {size[sh]} files > {FILE_LIMIT} (Workers Free) — skipped', flush=True)
+                FAILED.append(sh)
+                continue
             while render(db, sh, threads=threads, changed=not texts, sync=False, first_page=texts and not rollout, ignore_stamp=daily, editorial=editorial) == 'disk':
                 deploy_retry(db, sh, worker_name(sh, prefix), noindex, threads)   # frees the rendered files, then render the rest
             deploy_retry(db, sh, worker_name(sh, prefix), noindex, threads)
@@ -1181,6 +1309,7 @@ def weekly(db, threads, prefix, noindex, only=None, skip_prep=False, skip_data=F
     if not only and not daily and (not DEADLINE or time.time() < DEADLINE):
         db.execute("INSERT OR REPLACE INTO meta VALUES ('catalogue_groups_v1','1')")
         db.execute("INSERT OR REPLACE INTO meta VALUES ('search_visibility_v2','1')")
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('free_fit_v1','1')")
         db.commit()
 
 
