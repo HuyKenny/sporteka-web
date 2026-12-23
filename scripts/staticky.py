@@ -77,6 +77,7 @@ GSC_SITE = 'sc-domain:sporteka.cz'
 # products (fit_free); deploy refuses a manifest over FILE_LIMIT before anything is uploaded.
 FILE_LIMIT = 20_000
 FILE_BUDGET = 18_500   # planning target (headroom for products added by the daily runs)
+OLD_WP_PRODUCT_SITEMAPS = 320   # the WordPress site had /product-sitemap1.xml … ~311 (404 map 22. 12. 2026)
 HIDDEN = 'static-off'  # products.status of a product the static site does not carry (render copy only)
 RULES_PER_SHARD = 1800  # Cloudflare: 2 000 static _redirects rules per Worker version
 STATE = APP / 'data' / 'static-state.db'
@@ -984,9 +985,14 @@ def redirects_for(db, shard, m):
         lines.append(f'{path} {loc} 301')
     if shard in (MAIN, 'ALL'):
         lines.append('/produkt/:slug/ /:slug/ 301')
-    # old WordPress product sitemaps (/product-sitemap1.xml … ~300, still crawled; 404 map 22. 12. 2026): one dynamic rule in
-    # every shard, whichever Worker the route sends them to
-    lines.append('/product-sitemap* /sitemap_index.xml 301')
+    # old WordPress product sitemaps (/product-sitemap1.xml … 311, still crawled; 404 map 22. 12. 2026). Static rules, never a
+    # wildcard: _redirects wins over assets, and /product-sitemap* also caught the live /product-sitemap1-9.xml (23. 12.:
+    # Google saw 1 260 URLs instead of 44 000). Only numbers that are not a live file, only in the shard that serves them.
+    live = {p for p, in db.execute("SELECT path FROM files WHERE kind = 'sitemap'")}
+    for n in range(1, OLD_WP_PRODUCT_SITEMAPS + 1):
+        path = f'/product-sitemap{n}.xml'
+        if path not in live and (shard == 'ALL' or shard_of(path, m) == shard):
+            lines.append(f'{path} /sitemap_index.xml 301')
     seen, uniq = set(), []   # Cloudflare refuses a _redirects file with two rules for one path (a retired product is in the catalogue table AND renders as a 301)
     for ln in lines:
         k = ln.split(' ', 1)[0]
