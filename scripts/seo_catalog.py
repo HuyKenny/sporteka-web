@@ -321,7 +321,9 @@ def prepare(db, per_page, max_pages, search_paths=(), previous=None, fixed=None)
         if ids:
             save('znacka/' + slug, ids)
         else:
-            db.execute('UPDATE brands SET noindex=1 WHERE id=?', (bid,))
+            # no carried product → no /znacka/ page on the static site (Free plan, 22. 12.): count 0 also keeps editorial
+            # texts (keepPublishedBrandLinks, published = count > 0) from linking it (23. 12.: audit found 404 brand links)
+            db.execute('UPDATE brands SET noindex=1, count=0 WHERE id=?', (bid,))
     refresh = linked_variants | {pid for pid, info in detail.items() if 'models' in info} | picked.keys()
     put(db, 'seo:refresh', sorted(refresh))
     for pid, info in detail.items():
