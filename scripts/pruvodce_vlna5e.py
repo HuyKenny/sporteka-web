@@ -146,7 +146,7 @@ GUIDES['jak-vybrat-bezecke-boty'] = dict(
                  '<li>pata uvnitř je prodřená a noha v ní ztrácí oporu,</li>'
                  '<li>po běhu cítíte únavu nebo tlak tam, kde jste dřív nic nevnímali.</li></ul>'
                  '<p>Životnost prodloužíte, když boty používáte jen na běh, ne na celodenní nošení. Pomáhá i střídání dvou párů, aby pěna mezi tréninky stihla vyschnout a vrátit se do tvaru. '
-                 'Mokré boty sušte volně při pokojové teplotě s vycpávkou z novin, ne na topení. Tkaničky a vložky pro výměnu najdete v kategorii <a href="/doplnky-k-obuvi/">tkaničky, vložky a péče o boty</a>.</p>'
+                 'Mokré boty sušte volně při pokojové teplotě s vycpávkou z novin, ne na topení. Tkaničky a vložky pro výměnu najdete v kategorii <a href="/doplnky-k-obuvi/">tkaničky, vložky a péče o boty</a>.</p><p>Nový pár nemusíte kupovat za plnou cenu. Výrobci obměňují modely zhruba jednou za rok a předchozí verze se pak doprodávají levněji, přičemž rozdíly mezi generacemi bývají malé. Akce, které sdílí komunita, najdete pod heslem <a href="https://zlevnilo.cz/kategorie/obuv/">sportovní boty ve slevě</a> na Zlevnilo.cz; před koupí si jen ověřte, že jde o stejný model, drop a velikost, které vám sedí.</p>'
              ), cat='doplnky-k-obuvi', n=4),
         dict(h2='Nejčastější chyby při výběru',
              html=(

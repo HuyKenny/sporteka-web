@@ -322,5 +322,23 @@
   "by": "Mykhailo Petrushchak",
   "by_url": "https://www.pexels.com/@petrushchak",
   "source": "https://www.pexels.com/photo/camping-gear-inflatable-pillow-on-sleeping-pad-31443013/"
+ },
+ "pravidla-squashe": {
+  "published": "2026-12-24",
+  "image": "/foto/blog/pravidla-squashe.webp",
+  "image_card": "/foto/blog/pravidla-squashe-640.webp",
+  "alt": "Hráč squashe se připravuje na úder u stěny kurtu",
+  "by": "Artem Podrez",
+  "by_url": "https://www.pexels.com/@artempodrez",
+  "source": "https://www.pexels.com/photo/man-wearing-a-white-polo-shirt-holding-a-squash-racket-7648075/"
+ },
+ "co-je-padel": {
+  "published": "2026-12-24",
+  "image": "/foto/blog/co-je-padel.webp",
+  "image_card": "/foto/blog/co-je-padel-640.webp",
+  "alt": "Padelová raketa a míček na modrém kurtu",
+  "by": "Diana Scala",
+  "by_url": "https://www.pexels.com/@scala",
+  "source": "https://www.pexels.com/photo/padel-player-with-racket-and-ball-on-blue-court-35646550/"
  }
 }
