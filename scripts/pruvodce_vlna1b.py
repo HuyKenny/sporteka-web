@@ -63,7 +63,7 @@ GUIDES['zaciname-behat-v-zime'] = dict(
                  '<p>Na nohy se v zimě nejčastěji nosí dlouhé <a href="/leginy/">sportovní legíny</a>. Přiléhají k tělu, nevlají ve větru a při chůzi do kopce nepřekážejí. Existují tenké pro mírný chlad i zateplené s jemným chlupem uvnitř pro mráz.</p>'
                  '<p>Když je ráno kolem nuly a odpoledne pár stupňů nad ní, bohatě stačí tenké legíny. Při výraznějším mrazu zvažte zateplený model nebo přidejte vrstvu pod ně. Všímejte si zadní kapsy a reflexních prvků na lýtkách – hodí se při večerních výbězích. '
                  'Šev by neměl škrtit v rozkroku, jinak se po čtyřech kilometrech odřete. Vyzkoušejte je proto doma v dřepu a při zvedání kolene.</p>'
-                 '<p>Některé legíny mají kapsu na klíče nebo telefon. Telefon v zimě drží baterii hůř, nosit ho při těle je lepší než v zadní kapse běžecké bundy.</p>'),
+                 '<p>Některé legíny mají kapsu na klíče nebo telefon. Telefon v zimě drží baterii hůř, nosit ho při těle je lepší než v zadní kapse běžecké bundy. Pokud běháte se starším iPhonem s opotřebovanou baterií, počítejte s tím, že v mrazu může vypnout, i když ukazuje ještě desítky procent. Pomůže výměna baterie v servisu, nebo novější telefon: <a href="https://repasovanyiphone.cz/iphone-13/">repasovaný iPhone 13</a> stojí zlomek ceny nového modelu, u nabídky si jen ohlídejte uvedenou kondici baterie.</p>'),
              cat='leginy', n=4),
         dict(h2='Čepice, čelenky a rukavice',
              html=(
